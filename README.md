@@ -50,7 +50,7 @@ Then reference the package in the test project's `.csproj` without a version.
 
 NuGet installs [MoqStatic.Analyzers](https://www.nuget.org/packages/MoqStatic.Analyzers) and its code fixes automatically. `PrivateAssets="all"` keeps the dependency local to your test project.
 
-Use a direct `ProjectReference` to the project containing the calls you want to intercept. MoqStatic discovers setups from your tests. You don't need to install anything in the production project.
+Reference your application from the test project as usual. MoqStatic discovers setups in your tests and intercepts calls in direct and transitive C# project references resolved by the .NET SDK. For example, with `Tests → Application → Domain`, you can mock calls in `Domain` without adding a direct reference or installing MoqStatic in either production project.
 
 The examples below use [the sample project](https://github.com/Stepami/MoqStatic/tree/master/MoqStatic.Sample) and TUnit assertions. MoqStatic itself has no test framework dependency. To run the snippets as separate async tests, import `Demo` and `MongoDB.Driver`.
 
@@ -140,7 +140,7 @@ prices.Verify(Attempts.Once);
 
 ## How it works
 
-MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compiles a separate copy of the referenced project for your tests. At each selected call site, the compiler redirects the call to generated code that checks for a matching mock. The generated code uses typed delegates without runtime reflection or IL patching. The regular production build stays unchanged.
+MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compiles a separate copy of each eligible project for your tests. The .NET SDK resolves shared dependencies and rejects circular project references. At each selected call site, the compiler redirects the call to generated code that checks for a matching mock. The generated code uses typed delegates without runtime reflection or IL patching. The regular production build stays unchanged.
 
 - **Scope.** Active mocks flow across `await` and `Task.Run` through `AsyncLocal`. The `using` declaration restores the previous behavior even if the test throws. [See lifetime tests](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/MockLifetimeTests.cs).
 - **Third-party libraries.** You can mock a call from your service to a NuGet package. Calls made inside a precompiled DLL stay untouched.

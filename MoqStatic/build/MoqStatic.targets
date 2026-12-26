@@ -10,18 +10,24 @@
         <Compile Include="$(_MoqStaticTools)MoqStatic.Async.cs" Link="MoqStatic.Async.cs" Visible="false" />
         <Analyzer Include="$(_MoqStaticTools)MoqStatic.dll" Condition="'$(MoqStaticGeneratorProject)' == ''" />
         <_MoqStaticManifest Include="$(IntermediateOutputPath)MoqStatic.sources" />
-        <ProjectReference Update="@(ProjectReference)">
-            <AdditionalProperties Condition="'$(DesignTimeBuild)' != 'true'
-                                         and '%(ProjectReference.Extension)' == '.csproj'
-                                         and '%(ProjectReference.ReferenceOutputAssembly)' != 'false'
-                                         and '%(ProjectReference.MoqStatic)' != 'false'">%(ProjectReference.AdditionalProperties);
-                BeforeTargetFrameworkInferenceTargets=$(_MoqStaticTools)MoqStatic.props;
-                MoqStaticTarget=%(ProjectReference.FullPath);
-                MoqStaticManifest=@(_MoqStaticManifest->'%(FullPath)');
-                MoqStaticScope=$(MSBuildProjectName);
-                MoqStaticGeneratorProject=$(MoqStaticGeneratorProject)</AdditionalProperties>
-        </ProjectReference>
     </ItemGroup>
+
+    <!-- The SDK has already flattened the restored project graph, including shared dependencies. -->
+    <Target Name="MoqStaticConfigureReferences" AfterTargets="ResolvePackageDependenciesForBuild"
+            Condition="'$(DesignTimeBuild)' != 'true'">
+        <ItemGroup>
+            <ProjectReference>
+                <AdditionalProperties Condition="'%(ProjectReference.Extension)' == '.csproj'
+                                             and '%(ProjectReference.ReferenceOutputAssembly)' != 'false'
+                                             and '%(ProjectReference.MoqStatic)' != 'false'">%(ProjectReference.AdditionalProperties);
+                    BeforeTargetFrameworkInferenceTargets=$(_MoqStaticTools)MoqStatic.props;
+                    MoqStaticTarget=%(ProjectReference.FullPath);
+                    MoqStaticManifest=@(_MoqStaticManifest->'%(FullPath)');
+                    MoqStaticScope=$(MSBuildProjectName);
+                    MoqStaticGeneratorProject=$(MoqStaticGeneratorProject)</AdditionalProperties>
+            </ProjectReference>
+        </ItemGroup>
+    </Target>
 
     <!-- Snapshot evaluated project items, including linked sources, before compiling references. -->
     <Target Name="MoqStaticCollectSources" BeforeTargets="ResolveProjectReferences" DependsOnTargets="PrepareForBuild"

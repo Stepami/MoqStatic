@@ -57,6 +57,25 @@ public class DesignTimeTests
     }
 
     [Test]
+    public async Task LiveProject_SharedTransitiveDependency_ReportsOnlyTheMissingCall()
+    {
+        var leaf = Compile("Domain", "public class Entity { public System.Guid Id() => System.Guid.NewGuid(); }");
+        var left = Compile("Left", "").AddReferences(leaf.ToMetadataReference());
+        var right = Compile("Right", "").AddReferences(leaf.ToMetadataReference());
+        var service = Compile("Service", "public class Service {}")
+            .AddReferences(left.ToMetadataReference(), right.ToMetadataReference());
+
+        var diagnostics = await Check(service.ToMetadataReference(), """
+            MoqStaticRoot.Intercept(() => Guid.NewGuid()).Returns(Guid.Empty);
+            MoqStaticRoot.Intercept(() => Guid.Parse("missing")).Returns(Guid.Empty);
+            """);
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS003");
+        await Assert.That(diagnostics[0].GetMessage()).Contains("Guid.Parse");
+    }
+
+    [Test]
     public async Task CompiledReference_RequiresInstrumentedAssembly()
     {
         var service = Compile("Service", "public class Service { public System.Guid Run() => System.Guid.NewGuid(); }");
@@ -71,9 +90,30 @@ public class DesignTimeTests
         await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS003");
     }
 
-    private static async Task<Diagnostic[]> Check(MetadataReference service, string setup)
+    [Test]
+    public async Task LinkedApi_CaptureVoidIsUnavailableToConsumers()
+    {
+        var tests = Compile("Tests", """
+            using MoqStatic.Generated;
+            public class Tests
+            {
+                public void Run() => MoqStaticRoot.CaptureVoid(() => { });
+            }
+            """).AddSyntaxTrees(ReadApi());
+
+        var errors = tests.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors.Length).IsEqualTo(1);
+        await Assert.That(errors[0].Id).IsEqualTo("CS0117");
+    }
+
+    private static SyntaxTree ReadApi()
     {
         using var api = new StreamReader(typeof(DesignTimeTests).Assembly.GetManifestResourceStream("MoqStatic.Api.cs")!);
+        return CSharpSyntaxTree.ParseText(api.ReadToEnd(), path: "Api.cs");
+    }
+
+    private static async Task<Diagnostic[]> Check(MetadataReference service, string setup)
+    {
         var tests = Compile("Tests", $$"""
             using System;
             using MoqStatic.Generated;
@@ -84,7 +124,7 @@ public class DesignTimeTests
                     {{setup}}
                 }
             }
-            """).AddReferences(service).AddSyntaxTrees(CSharpSyntaxTree.ParseText(api.ReadToEnd(), path: "Api.cs"));
+            """).AddReferences(service).AddSyntaxTrees(ReadApi());
 
         var errors = tests.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length != 0) throw new InvalidOperationException(string.Join("\n", errors.Select(d => d.ToString())));

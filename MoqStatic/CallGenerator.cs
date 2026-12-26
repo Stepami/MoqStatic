@@ -126,7 +126,7 @@ public sealed class CallGenerator : IIncrementalGenerator
 
         HashSet<string>? sourceCalls = null;
         var code = new StringBuilder(Header);
-        code.AppendLine("    internal static class Bindings\n    {");
+        code.AppendLine("    file static class Bindings\n    {");
         for (var i = 0; i < setups.Length; i++)
         {
             var setup = setups[i];
@@ -154,7 +154,8 @@ public sealed class CallGenerator : IIncrementalGenerator
             var shape = new Shape(call.Method, BindMatchers(call, bySyntax, paramType, code, i));
             var offset = !call.Method.IsStatic || call.Method.IsExtensionMethod ? 1 : 0;
             var start = call.Method.ReturnsVoid
-                ? $"MockScope Start{i}(global::System.Action call) => MoqStaticRoot.CaptureVoid(call);"
+                ? $"MockScope Start{i}(global::System.Action call) => " +
+                  $"Setup<{shape.Result}>.Capture(() => {{ call(); return default; }}).Returns(default);"
                 : $"Setup<{shape.Result}> Start{i}(global::System.Func<{shape.Result}> call) => Setup<{shape.Result}>.Capture(call);";
             var methodName = SymbolDisplay.FormatLiteral(call.Method.ContainingType.Name + "." + call.Method.Name, true);
             code.AppendLine($$"""
@@ -174,13 +175,30 @@ public sealed class CallGenerator : IIncrementalGenerator
         ctx.AddSource("MoqStatic.Bindings.g.cs", code.AppendLine("    }\n}").ToString());
     }
 
+    // IDE compilations can expose only the immediate references of each project.
+    private static IEnumerable<CSharpCompilation> ReferencedProjects(Compilation root, CancellationToken token)
+    {
+        var visited = new HashSet<Compilation> { root };
+        var pending = new Queue<Compilation>();
+        pending.Enqueue(root);
+        while (pending.Count > 0)
+        {
+            foreach (var reference in pending.Dequeue().References.OfType<CompilationReference>())
+            {
+                token.ThrowIfCancellationRequested();
+                if (reference.Compilation is not CSharpCompilation project || !visited.Add(project)) continue;
+                pending.Enqueue(project);
+                yield return project;
+            }
+        }
+    }
+
     private static HashSet<string> GetSourceCalls(Compilation compilation, Call[] setups, CancellationToken token)
     {
         var names = new HashSet<string?>(setups.Select(s => Name(Body(s.Syntax))), StringComparer.Ordinal);
         var signatures = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var reference in compilation.References.OfType<CompilationReference>())
+        foreach (var project in ReferencedProjects(compilation, token))
         {
-            if (reference.Compilation is not CSharpCompilation project) continue;
             foreach (var tree in project.SyntaxTrees)
             {
                 token.ThrowIfCancellationRequested();

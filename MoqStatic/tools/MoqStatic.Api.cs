@@ -76,9 +76,6 @@ namespace MoqStatic.Generated
 
         public static MockScope Intercept(Action call) =>
             throw new InvalidOperationException("MoqStaticRoot.Intercept requires a direct method call inside a setup lambda.");
-
-        internal static MockScope CaptureVoid(Action call) =>
-            Setup<ValueTuple>.Capture(() => { call(); return default; }).Returns(default);
     }
 
     // Keep Returns(null) unambiguous for reference types.

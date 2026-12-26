@@ -14,10 +14,17 @@
         <Analyzer Include="$(MSBuildThisFileDirectory)MoqStatic.dll" Condition="'$(MoqStaticGeneratorProject)' == ''" />
         <ProjectReference Include="$(MoqStaticGeneratorProject)" Condition="'$(MoqStaticGeneratorProject)' != ''"
                           OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-        <ProjectReference Update="@(ProjectReference)">
-            <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);BeforeTargetFrameworkInferenceTargets;MoqStaticManifest;MoqStaticTarget;MoqStaticScope;MoqStaticGeneratorProject</GlobalPropertiesToRemove>
-        </ProjectReference>
     </ItemGroup>
+
+    <!-- Each reference gets its own test build from the test project. Do not cascade its settings. -->
+    <Target Name="MoqStaticIsolateReferences" AfterTargets="ResolvePackageDependenciesForBuild"
+            Condition="'$(MSBuildProjectFullPath)' == '$(MoqStaticTarget)'">
+        <ItemGroup>
+            <ProjectReference>
+                <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);BeforeTargetFrameworkInferenceTargets;MoqStaticManifest;MoqStaticTarget;MoqStaticScope;MoqStaticGeneratorProject</GlobalPropertiesToRemove>
+            </ProjectReference>
+        </ItemGroup>
+    </Target>
 
     <Target Name="MoqStaticReadSources" BeforeTargets="CoreCompile"
             Condition="'$(MSBuildProjectFullPath)' == '$(MoqStaticTarget)'">

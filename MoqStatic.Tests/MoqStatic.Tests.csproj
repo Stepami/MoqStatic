@@ -14,7 +14,8 @@
 
     <ItemGroup>
         <PackageReference Include="TUnit" />
-        <ProjectReference Include="../MoqStatic.Sample/MoqStatic.Sample.csproj" />
+        <!-- Keep Sample transitive so both source and package tests exercise the SDK project graph. -->
+        <ProjectReference Include="../MoqStatic.Sample.App/MoqStatic.Sample.App.csproj" />
     </ItemGroup>
 
     <!-- CI repeats the same tests against the packed library in a fresh consumer build. -->

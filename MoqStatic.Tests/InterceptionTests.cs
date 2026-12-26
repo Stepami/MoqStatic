@@ -17,6 +17,25 @@ public class InterceptionTests
     }
 
     [Test]
+    public async Task DirectAndTransitiveProjects_ShareOneMockAndRestoreBothCallSites()
+    {
+        var source = new PriceSource();
+        var checkout = new Checkout(source);
+        var service = new Service(source);
+
+        using (var mock = MoqStaticRoot.Intercept(() => source.Read(2)).Returns(10))
+        {
+            await Assert.That(checkout.Total(2, 3)).IsEqualTo(30);
+            await Assert.That(service.Price(2)).IsEqualTo(10);
+            await Assert.That(source.Read(2)).IsEqualTo(3);
+            mock.Verify(2);
+        }
+
+        await Assert.That(checkout.Total(2, 3)).IsEqualTo(9);
+        await Assert.That(service.Price(2)).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task NonVirtualCall_MatchesReceiverAndArgument_AndRestoresOuterScope()
     {
         var source = new PriceSource();
