@@ -1,0 +1,20 @@
+<Project>
+    <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+    </PropertyGroup>
+
+    <!-- NuGet Gallery disables inline HTML. Keep the GitHub logo above the Markdown heading. -->
+    <Target Name="PreparePackageReadme" BeforeTargets="_GetPackageFiles" Condition="'$(PackageReadmeFile)' == 'README.md'">
+        <PropertyGroup>
+            <_Readme>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)README.md'))</_Readme>
+            <_Heading>$(_Readme.IndexOf('# MoqStatic'))</_Heading>
+        </PropertyGroup>
+        <Error Condition="'$(_Heading)' == '-1'" Text="README.md must include the MoqStatic heading." />
+        <WriteLinesToFile File="$(IntermediateOutputPath)README.md" Lines="$(_Readme.Substring($(_Heading)))"
+                          Overwrite="true" WriteOnlyWhenDifferent="true" />
+        <ItemGroup>
+            <None Include="$(IntermediateOutputPath)README.md" Pack="true" PackagePath="README.md" />
+            <FileWrites Include="$(IntermediateOutputPath)README.md" />
+        </ItemGroup>
+    </Target>
+</Project>

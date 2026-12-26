@@ -2,23 +2,61 @@
   <img src="./logo.png" width="200" height="200" alt="MoqStatic chameleon logo">
 </p>
 
-<h1 align="center">MoqStatic</h1>
+# MoqStatic
 
-<p align="center">
-  <strong>Mock static methods, extension methods, and non-virtual methods in C#.</strong><br>
-  Keep your sealed classes, public APIs, and production project files unchanged.
-</p>
+**Mock static methods, extension methods, and non-virtual methods in C#.** Keep your sealed classes, public APIs, and production project files unchanged.
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#mock-an-extension-method-in-mongodbdriver">MongoDB example</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="./LICENSE">MIT license</a>
-</p>
+[NuGet](https://www.nuget.org/packages/MoqStatic) · [Quick start](#quick-start) · [MongoDB example](#mock-an-extension-method-in-mongodbdriver) · [How it works](#how-it-works) · [MIT license](https://github.com/Stepami/MoqStatic/blob/master/LICENSE)
+
+## Quick start
+
+Install **[MoqStatic from NuGet](https://www.nuget.org/packages/MoqStatic)** in your **test project** using the .NET 10 SDK. Choose one of the following options.
+
+### .NET CLI
+
+Run this command from the directory containing your test project's `.csproj` to install the latest stable version.
+
+```sh
+dotnet package add MoqStatic
+```
+
+### PackageReference
+
+To pin a specific version, add this item group to your test project's `.csproj`.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="MoqStatic" Version="1.0.0" PrivateAssets="all" />
+</ItemGroup>
+```
+
+### Central Package Management
+
+If you manage versions centrally, put the version in `Directory.Packages.props`.
+
+```xml
+<ItemGroup>
+  <PackageVersion Include="MoqStatic" Version="1.0.0" />
+</ItemGroup>
+```
+
+Then reference the package in the test project's `.csproj` without a version.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="MoqStatic" PrivateAssets="all" />
+</ItemGroup>
+```
+
+NuGet installs [MoqStatic.Analyzers](https://www.nuget.org/packages/MoqStatic.Analyzers) and its code fixes automatically. `PrivateAssets="all"` keeps the dependency local to your test project.
+
+Use a direct `ProjectReference` to the project containing the calls you want to intercept. MoqStatic discovers setups from your tests. You don't need to install anything in the production project.
+
+The examples below use [the sample project](https://github.com/Stepami/MoqStatic/tree/master/MoqStatic.Sample) and TUnit assertions. MoqStatic itself has no test framework dependency. To run the snippets as separate async tests, import `Demo` and `MongoDB.Driver`.
 
 ## Mock a static method in C#
 
-Suppose [`Service.NewId()`](./MoqStatic.Sample/Service.cs) calls `Guid.NewGuid()`. How do you make it return a predictable ID for one test without introducing an `IGuidProvider`?
+Suppose [`Service.NewId()`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) calls `Guid.NewGuid()`. How do you make it return a predictable ID for one test without introducing an `IGuidProvider`?
 
 ```csharp
 var service = new Service(new PriceSource());
@@ -33,36 +71,6 @@ ids.Verify();
 
 **Only the service gets the fixed ID.** The direct call in the test still runs the real `Guid.NewGuid()`. When the `using` scope ends, the service goes back to generating IDs.
 
-## Quick start
-
-MoqStatic is a .NET mocking library in preview. Run the tests with the **.NET 10 SDK** and the **.NET 8 runtime**. No MongoDB server is required.
-
-```sh
-git clone https://github.com/Stepami/MoqStatic.git
-cd MoqStatic
-dotnet test
-```
-
-The examples use [the sample project](./MoqStatic.Sample) and TUnit assertions. MoqStatic itself has no test framework dependency. To run the snippets as separate async tests, import `Demo` and `MongoDB.Driver`.
-
-### Install the preview in your own test project
-
-Build both NuGet packages from the repository root.
-
-```sh
-dotnet pack MoqStatic.slnx -c Release -o ./artifacts/packages -p:Version=0.1.0-local
-```
-
-From your **test project** directory, replace the path below with the absolute path to that folder.
-
-```sh
-dotnet add package MoqStatic --version 0.1.0-local --source "/path/to/MoqStatic/artifacts/packages"
-```
-
-NuGet brings in `MoqStatic.Analyzers` automatically. Keep both packages in the same feed and make it available to any machine that restores the project.
-
-Reference the project containing the calls you want to intercept with a regular `ProjectReference`. MoqStatic discovers setups from your tests. There's no target list to maintain or package to install in the production project.
-
 ## Mock an extension method in MongoDB.Driver
 
 Trying to mock `IMongoCollection.Find` with Moq can lead to this `NotSupportedException`.
@@ -71,7 +79,7 @@ Trying to mock `IMongoCollection.Find` with Moq can lead to this `NotSupportedEx
 
 MoqStatic lets you intercept `Find` directly, including the overload that takes an `IClientSessionHandle`.
 
-Here, [`TryAdd`](./MoqStatic.Sample/Service.cs) checks for an existing user before inserting one. Return a match and verify that the service skips the write.
+Here, [`TryAdd`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) checks for an existing user before inserting one. Return a match and verify that the service skips the write.
 
 ```csharp
 using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
@@ -98,11 +106,11 @@ insert.Verify(Attempts.Never);
 
 Creating `query` builds a fluent query locally. The mock supplies the result when the service calls `FirstOrDefaultAsync()`. You can test this branch without setting up a cursor or depending on the driver's internal call sequence.
 
-See also [async failures](./MoqStatic.Tests/AsyncSetupTests.cs) and [void extension methods](./MoqStatic.Tests/VoidInterceptionTests.cs).
+See also [async failures](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/AsyncSetupTests.cs) and [void extension methods](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/VoidInterceptionTests.cs).
 
 ## Mock a non-virtual method on a sealed class
 
-[`PriceSource`](./MoqStatic.Sample/Service.cs) is sealed. Its `Read(int id)` method returns `id + 1`. Mock it for one instance and IDs greater than three. All other calls keep their original behavior.
+[`PriceSource`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) is sealed. Its `Read(int id)` method returns `id + 1`. Mock it for one instance and IDs greater than three. All other calls keep their original behavior.
 
 ```csharp
 var source = new PriceSource();
@@ -128,13 +136,13 @@ prices.Verify(Attempts.Once);
 | Complete or fault a `Task` or `ValueTask` | `.ReturnsAsync()`, `.ReturnsAsync(value)`, `.ThrowsAsync(exception)` |
 | Verify call counts | `.Verify()`, `.Verify(2)`, `.Verify(Attempts.Never)`, `.Verify(Attempts.AtLeast(1))` |
 
-`Verify()` expects exactly one matching call. Argument indexes start at zero and exclude the receiver. Calling a mock after its return sequence runs out throws `InvalidOperationException`. [Explore the API tests](./MoqStatic.Tests/FluentApiTests.cs).
+`Verify()` expects exactly one matching call. Argument indexes start at zero and exclude the receiver. Calling a mock after its return sequence runs out throws `InvalidOperationException`. [Explore the API tests](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/FluentApiTests.cs).
 
 ## How it works
 
 MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compiles a separate copy of the referenced project for your tests. At each selected call site, the compiler redirects the call to generated code that checks for a matching mock. The generated code uses typed delegates without runtime reflection or IL patching. The regular production build stays unchanged.
 
-- **Scope.** Active mocks flow across `await` and `Task.Run` through `AsyncLocal`. The `using` declaration restores the previous behavior even if the test throws. [See lifetime tests](./MoqStatic.Tests/MockLifetimeTests.cs).
+- **Scope.** Active mocks flow across `await` and `Task.Run` through `AsyncLocal`. The `using` declaration restores the previous behavior even if the test throws. [See lifetime tests](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/MockLifetimeTests.cs).
 - **Third-party libraries.** You can mock a call from your service to a NuGet package. Calls made inside a precompiled DLL stay untouched.
 - **Supported signatures.** Use direct calls to public methods with concrete type arguments. Constructors, property access, `ref` returns, `ref`/`in`/`out` parameters, and instance methods on value types are outside the current scope.
 
@@ -143,3 +151,27 @@ MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compile
 If MoqStatic saved you from writing a wrapper just for a test, **[give the repository a star on GitHub](https://github.com/Stepami/MoqStatic)**. ⭐
 
 Found a call you can't intercept? [Open an issue](https://github.com/Stepami/MoqStatic/issues/new) with the method signature, the call site, and your setup.
+
+## Local development and package testing
+
+To build MoqStatic from source, use the .NET 10 SDK and the .NET 8 runtime for the test suite. No MongoDB server is required.
+
+```sh
+git clone https://github.com/Stepami/MoqStatic.git
+cd MoqStatic
+dotnet test
+```
+
+To try unpublished changes in another project, build both NuGet packages from the repository root.
+
+```sh
+dotnet pack MoqStatic.slnx -c Release -o ./artifacts/packages -p:Version=0.1.0-local
+```
+
+Keep both packages in the same folder. From the consuming test project, point the CLI at that folder using its absolute path.
+
+```sh
+dotnet package add MoqStatic --version 0.1.0-local --source "/path/to/MoqStatic/artifacts/packages"
+```
+
+Use a new local version for each build to avoid reusing a cached package.

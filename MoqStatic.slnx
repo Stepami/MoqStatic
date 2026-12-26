@@ -1,11 +1,13 @@
 <Solution>
     <Folder Name="/SolutionItems/">
         <File Path=".gitignore"/>
+        <File Path="Directory.Build.targets"/>
         <File Path="Directory.Packages.props"/>
         <File Path="GitVersion.yml"/>
         <File Path="global.json"/>
         <File Path="LICENSE"/>
         <File Path="logo.png"/>
+        <File Path="README.md"/>
     </Folder>
     <Folder Name="/SolutionItems/Workflows/">
         <File Path=".github/workflows/master.yml"/>
