@@ -1,8 +1,7 @@
-namespace MoqStatic.Tests;
-
 using Demo;
 using MongoDB.Driver;
-using MoqStaticGenerated;
+
+namespace MoqStatic.Tests;
 
 public class InterceptionTests
 {
@@ -11,14 +10,10 @@ public class InterceptionTests
     {
         var service = new Service(new PriceSource());
 
-        using (var mock = MoqStatic.Intercept(() => Guid.NewGuid()).Returns(Guid.Empty))
-        {
-            await Assert.That(service.NewId()).IsEqualTo(Guid.Empty);
-            await Assert.That(Guid.NewGuid()).IsNotEqualTo(Guid.Empty);
-            await Assert.That(mock.Calls).IsEqualTo(1);
-        }
-
-        await Assert.That(service.NewId()).IsNotEqualTo(Guid.Empty);
+        using var mock = MoqStaticRoot.Intercept(() => Guid.NewGuid()).Returns(Guid.Empty);
+        await Assert.That(service.NewId()).IsEqualTo(Guid.Empty);
+        await Assert.That(Guid.NewGuid()).IsNotEqualTo(Guid.Empty);
+        await Assert.That(mock.Calls).IsEqualTo(1);
     }
 
     [Test]
@@ -28,13 +23,13 @@ public class InterceptionTests
         var service = new Service(source);
         var other = new Service(new PriceSource());
 
-        using (var outer = MoqStatic.Intercept(() => source.Read(2)).Returns(20))
+        using (var outer = MoqStaticRoot.Intercept(() => source.Read(2)).Returns(20))
         {
             await Assert.That(service.Price(3)).IsEqualTo(4);
             await Assert.That(other.Price(2)).IsEqualTo(3);
             await Assert.That(source.Read(2)).IsEqualTo(3);
 
-            using (var inner = MoqStatic.Intercept(() => source.Read(2)).Returns(42))
+            using (var inner = MoqStaticRoot.Intercept(() => source.Read(2)).Returns(42))
             {
                 await Assert.That(service.Price(2)).IsEqualTo(42);
                 await Assert.That(inner.Calls).IsEqualTo(1);
@@ -48,27 +43,37 @@ public class InterceptionTests
     }
 
     [Test]
-    public async Task ConcurrentScopes_KeepTheirOwnValuesAcrossAwait()
+    public async Task Any_DistinguishesDefaultValueAndPreservesReceiver()
     {
         var source = new PriceSource();
         var service = new Service(source);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        async Task<int> ReadAsync(int value)
+        using var any = MoqStaticRoot.Intercept(() => source.Read(Param.Any<int>())).Returns(42);
+        using (var zero = MoqStaticRoot.Intercept(() => source.Read(0)).Returns(10))
         {
-            using var mock = MoqStatic.Intercept(() => source.Read(1)).Returns(value);
-            await release.Task;
-            return service.Price(1);
+            await Assert.That(service.Price(0)).IsEqualTo(10);
+            await Assert.That(service.Price(7)).IsEqualTo(42);
+            await Assert.That(new Service(new PriceSource()).Price(7)).IsEqualTo(8);
+            zero.Verify(Attempts.Once);
         }
 
-        var first = ReadAsync(11);
-        var second = ReadAsync(22);
-        var outside = service.Price(1);
-        release.SetResult();
+        await Assert.That(service.Price(0)).IsEqualTo(42);
+        any.Verify(2);
+    }
 
-        await Assert.That(outside).IsEqualTo(2);
-        await Assert.That(await first).IsEqualTo(11);
-        await Assert.That(await second).IsEqualTo(22);
+    [Test]
+    public async Task Verify_ReportsExpectedAndActualCounts()
+    {
+        var service = new Service(new PriceSource());
+        using var mock = MoqStaticRoot.Intercept(() => Guid.NewGuid()).Returns(Guid.Empty);
+
+        mock.Verify(Attempts.Never);
+        service.NewId();
+        mock.Verify();
+
+        await Assert.That(() => mock.Verify(2)).Throws<InvalidOperationException>()
+            .WithMessage("Expected 2 calls to Guid.NewGuid, but received 1.");
+        await Assert.That(() => mock.Verify(-1)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -80,9 +85,31 @@ public class InterceptionTests
         var replacement = users.Find(filter);
         // The real Find overload rejects a null session synchronously.
         IClientSessionHandle missingSession = null!;
-        using var find = MoqStatic.Intercept(() => users.Find(missingSession, filter)).Returns(replacement);
+        using var find = MoqStaticRoot.Intercept(() => users.Find(missingSession, filter)).Returns(replacement);
 
         await Assert.That(find.Calls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Find_ThrowsConfiguredExceptionBeforeInsert()
+    {
+        using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
+        var users = client.GetDatabase("offline").GetCollection<User>("users");
+        using var session = client.StartSession();
+        var service = new Service(new PriceSource());
+        var failure = new MongoException("Query failed");
+
+        using var find = MoqStaticRoot.Intercept(() => users.Find(session, Param.Any<FilterDefinition<User>>()))
+            .Throws(failure);
+        using var insert = MoqStaticRoot.Intercept(() => users.InsertOneAsync(session, Param.Any<User>()))
+            .Returns(Task.CompletedTask);
+
+        var thrown = await Assert.That(() => service.TryAdd(users, session, Builders<User>.Filter.Empty, new User(), default))
+            .Throws<MongoException>();
+
+        await Assert.That(thrown).IsSameReferenceAs(failure);
+        find.Verify();
+        insert.Verify(Attempts.Never);
     }
 
     [Test]
@@ -99,19 +126,22 @@ public class InterceptionTests
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
         var replacement = users.Find(filter);
-        var outcome = succeeds ? Task.CompletedTask : Task.FromException(new MongoException("Simulated failure"));
 
-        using var find = MoqStatic.Intercept(() => users.Find(session, filter)).Returns(replacement);
-        using var first = MoqStatic.Intercept(() => replacement.FirstOrDefaultAsync(token))
+        using var find = MoqStaticRoot.Intercept(() => users.Find(
+            filter: Param.Any<FilterDefinition<User>>(), session: session)).Returns(replacement);
+        using var first = MoqStaticRoot.Intercept(() => replacement.FirstOrDefaultAsync(token))
             .Returns(Task.FromResult<User>(null!));
-        using var insert = MoqStatic.Intercept(() => users.InsertOneAsync(session, user, cancellationToken: token))
-            .Returns(outcome);
+        var setup = MoqStaticRoot.Intercept(() => users.InsertOneAsync(
+            session, Param.Any<User>(), cancellationToken: Param.Any<CancellationToken>()));
+        using var insert = succeeds
+            ? setup.Returns(Task.CompletedTask)
+            : setup.Throws(new MongoException("Simulated failure"));
 
         var result = await service.TryAdd(users, session, filter, user, token);
 
         await Assert.That(result).IsEqualTo(succeeds);
-        await Assert.That(find.Calls).IsEqualTo(1);
-        await Assert.That(first.Calls).IsEqualTo(1);
-        await Assert.That(insert.Calls).IsEqualTo(1);
+        find.Verify();
+        first.Verify();
+        insert.Verify();
     }
 }

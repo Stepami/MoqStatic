@@ -4,7 +4,7 @@
         <IntermediateOutputPath>$(BaseIntermediateOutputPath)MoqStatic/$(MoqStaticScope)/$(Configuration)/</IntermediateOutputPath>
         <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">bin/</BaseOutputPath>
         <OutputPath>$([MSBuild]::EnsureTrailingSlash('$(BaseOutputPath)'))MoqStatic/$(MoqStaticScope)/$(Configuration)/</OutputPath>
-        <InterceptorsNamespaces>$(InterceptorsNamespaces);MoqStaticGenerated</InterceptorsNamespaces>
+        <InterceptorsNamespaces>$(InterceptorsNamespaces);MoqStatic.Generated</InterceptorsNamespaces>
         <EmitCompilerGeneratedFiles Condition="'$(EmitCompilerGeneratedFiles)' == ''">true</EmitCompilerGeneratedFiles>
         <IsPackable>false</IsPackable>
         <IsPublishable>false</IsPublishable>

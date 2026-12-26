@@ -3,28 +3,57 @@
 using System;
 using System.Threading;
 
-namespace MoqStaticGenerated
+namespace MoqStatic.Generated
 {
-    internal static class MoqStatic
+    internal static class Param
+    {
+        public static T Any<T>() =>
+            throw new InvalidOperationException("Param.Any<T>() must be used directly in a MoqStatic setup.");
+    }
+
+    internal static class Attempts
+    {
+        public const int Never = 0;
+        public const int Once = 1;
+    }
+
+    internal static class MoqStaticRoot
     {
         // Only a validated pair of interceptors may evaluate the setup lambda.
         public static Setup<T> Intercept<T>(Func<T> call) =>
-            throw new InvalidOperationException("MoqStatic requires a direct method call inside a setup lambda.");
+            throw new InvalidOperationException("MoqStaticRoot.Intercept requires a direct method call inside a setup lambda.");
+
+        public static MockScope Intercept(Action call) =>
+            throw new InvalidOperationException("MoqStaticRoot.Intercept requires a direct method call inside a setup lambda.");
+
+        internal static MockScope CaptureVoid(Action call) =>
+            Setup<ValueTuple>.Capture(() => { call(); return default; }).Returns(default);
     }
 
     internal sealed class Setup<T>
     {
         // The compiler redirects the call inside the synchronous lambda to Bind.
         [ThreadStatic] private static Setup<T>? pending;
+        private readonly string method;
         private readonly Action<T, MockScope> install;
 
-        private Setup(Action<T, MockScope> install) => this.install = install;
+        private Setup(string method, Action<T, MockScope> install)
+        {
+            this.method = method;
+            this.install = install;
+        }
 
         public MockScope Returns(T value)
         {
-            var scope = new MockScope();
+            var scope = new MockScope(method);
             install(value, scope);
             return scope;
+        }
+
+        public MockScope Throws(Exception exception)
+        {
+            if (exception == null) throw new ArgumentNullException(nameof(exception));
+            return Returns(default!).Throws(exception);
         }
 
         internal static Setup<T> Capture(Func<T> call)
@@ -40,16 +69,16 @@ namespace MoqStaticGenerated
             }
         }
 
-        internal static T Bind<TArgs>(Predicate<TArgs> matches,
+        internal static T Bind<TArgs>(string method, Predicate<TArgs> matches,
             params AsyncLocal<Func<TArgs, (bool, T)>?>[] slots)
         {
-            pending = new Setup<T>((value, scope) =>
+            pending = new Setup<T>(method, (value, scope) =>
             {
                 foreach (var slot in slots)
                 {
                     var previous = slot.Value;
                     Func<TArgs, (bool, T)> handler = args =>
-                        matches(args) && scope.TryRecord() ? (true, value) : previous?.Invoke(args) ?? default;
+                        scope.TryRecord(matches, args) ? (true, value) : previous?.Invoke(args) ?? default;
 
                     slot.Value = handler;
                     scope.OnDispose(() =>
@@ -64,20 +93,50 @@ namespace MoqStaticGenerated
 
     internal sealed class MockScope : IDisposable
     {
+        private readonly string method;
+        private Exception? failure;
         private Action? reset;
         private int calls;
 
+        internal MockScope(string method) => this.method = method;
+
         public int Calls => Volatile.Read(ref calls);
+
+        public MockScope Throws(Exception exception)
+        {
+            if (exception == null)
+            {
+                Dispose();
+                throw new ArgumentNullException(nameof(exception));
+            }
+            failure = exception;
+            return this;
+        }
+
+        public void Verify(int expectedCalls = Attempts.Once)
+        {
+            if (expectedCalls < 0) throw new ArgumentOutOfRangeException(nameof(expectedCalls));
+            var actual = Calls;
+            if (actual != expectedCalls)
+            {
+                var unit = expectedCalls == 1 ? "call" : "calls";
+                throw new InvalidOperationException($"Expected {expectedCalls} {unit} to {method}, but received {actual}.");
+            }
+        }
 
         internal void OnDispose(Action restore) => reset += restore;
 
-        internal bool TryRecord()
+        internal bool TryRecord<TArgs>(Predicate<TArgs> matches, TArgs args)
         {
-            if (Volatile.Read(ref reset) == null) return false;
+            // A child task can retain the handler after the owning scope has finished.
+            if (Volatile.Read(ref reset) == null || !matches(args)) return false;
             Interlocked.Increment(ref calls);
+            if (failure != null) throw failure;
             return true;
         }
 
-        public void Dispose() => Interlocked.Exchange(ref reset, null)?.Invoke();
+        public void Restore() => Interlocked.Exchange(ref reset, null)?.Invoke();
+
+        public void Dispose() => Restore();
     }
 }

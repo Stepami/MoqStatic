@@ -1,16 +1,17 @@
 <Project>
-    <PropertyGroup>
+    <PropertyGroup Condition="'$(_MoqStaticTools)' == ''">
         <_MoqStaticTools>$(MSBuildThisFileDirectory)../tools/</_MoqStaticTools>
-        <InterceptorsNamespaces>$(InterceptorsNamespaces);MoqStaticGenerated</InterceptorsNamespaces>
+        <InterceptorsNamespaces>$(InterceptorsNamespaces);MoqStatic.Generated</InterceptorsNamespaces>
     </PropertyGroup>
 
-    <ItemGroup>
-        <Using Include="MoqStaticGenerated" />
+    <ItemGroup Condition="'@(_MoqStaticManifest)' == ''">
+        <Using Include="MoqStatic.Generated" />
         <Compile Include="$(_MoqStaticTools)MoqStatic.Api.cs" Link="MoqStatic.Api.cs" Visible="false" />
         <Analyzer Include="$(_MoqStaticTools)MoqStatic.dll" Condition="'$(MoqStaticGeneratorProject)' == ''" />
         <_MoqStaticManifest Include="$(IntermediateOutputPath)MoqStatic.sources" />
         <ProjectReference Update="@(ProjectReference)">
-            <AdditionalProperties Condition="'%(ProjectReference.Extension)' == '.csproj'
+            <AdditionalProperties Condition="'$(DesignTimeBuild)' != 'true'
+                                         and '%(ProjectReference.Extension)' == '.csproj'
                                          and '%(ProjectReference.ReferenceOutputAssembly)' != 'false'
                                          and '%(ProjectReference.MoqStatic)' != 'false'">%(ProjectReference.AdditionalProperties);
                 BeforeTargetFrameworkInferenceTargets=$(_MoqStaticTools)MoqStatic.props;
@@ -22,7 +23,8 @@
     </ItemGroup>
 
     <!-- Snapshot evaluated project items, including linked sources, before compiling references. -->
-    <Target Name="MoqStaticCollectSources" BeforeTargets="ResolveProjectReferences" DependsOnTargets="PrepareForBuild">
+    <Target Name="MoqStaticCollectSources" BeforeTargets="ResolveProjectReferences" DependsOnTargets="PrepareForBuild"
+            Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
             <_MoqStaticDefine Include="$(DefineConstants)" />
             <_MoqStaticSource Include="@(Compile)" Exclude="$(_MoqStaticTools)MoqStatic.Api.cs;$(IntermediateOutputPath)**/*" />

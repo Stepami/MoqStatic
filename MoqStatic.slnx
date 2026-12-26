@@ -11,6 +11,7 @@
         <File Path=".github/workflows/master.yml"/>
         <File Path=".github/workflows/pr.yml"/>
     </Folder>
+    <Project Path="MoqStatic.Generator.Tests/MoqStatic.Generator.Tests.csproj"/>
     <Project Path="MoqStatic.Tests/MoqStatic.Tests.csproj"/>
     <Project Path="MoqStatic.Sample/MoqStatic.Sample.csproj"/>
     <Project Path="MoqStatic/MoqStatic.csproj"/>
