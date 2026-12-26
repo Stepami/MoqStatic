@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace MoqStatic.Generator.Tests;
 
@@ -17,7 +18,7 @@ public class DesignTimeTests
             }
             """);
 
-        var diagnostics = Check(service.ToMetadataReference(), """
+        var diagnostics = await Check(service.ToMetadataReference(), """
             MoqStaticRoot.Intercept(() => service.Read(Param.Any<int>())).Returns(7);
             MoqStaticRoot.Intercept(() => service.Read(Param.Is<int>(id => id > 0))).Returns(9);
             MoqStaticRoot.Intercept(() => service.Read(Param.Any<string>())).Returns(8);
@@ -47,7 +48,7 @@ public class DesignTimeTests
             }
             """);
 
-        var diagnostics = Check(service.ToMetadataReference(), setup);
+        var diagnostics = await Check(service.ToMetadataReference(), setup);
 
         await Assert.That(diagnostics.Length).IsEqualTo(1);
         await Assert.That(diagnostics[0].Id).IsEqualTo(expectedId);
@@ -60,17 +61,17 @@ public class DesignTimeTests
     {
         var service = Compile("Service", "public class Service { public System.Guid Run() => System.Guid.NewGuid(); }");
         const string setup = "MoqStaticRoot.Intercept(() => Guid.NewGuid()).Returns(Guid.Empty);";
-        await Assert.That(Check(service.ToMetadataReference(), setup).Length).IsEqualTo(0);
+        await Assert.That((await Check(service.ToMetadataReference(), setup)).Length).IsEqualTo(0);
 
         using var buffer = new MemoryStream();
         await Assert.That(service.Emit(buffer).Success).IsTrue();
-        var diagnostics = Check(MetadataReference.CreateFromImage(buffer.ToArray()), setup);
+        var diagnostics = await Check(MetadataReference.CreateFromImage(buffer.ToArray()), setup);
 
         await Assert.That(diagnostics.Length).IsEqualTo(1);
         await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS003");
     }
 
-    private static Diagnostic[] Check(MetadataReference service, string setup)
+    private static async Task<Diagnostic[]> Check(MetadataReference service, string setup)
     {
         using var api = new StreamReader(typeof(DesignTimeTests).Assembly.GetManifestResourceStream("MoqStatic.Api.cs")!);
         var tests = Compile("Tests", $$"""
@@ -88,7 +89,8 @@ public class DesignTimeTests
         var errors = tests.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length != 0) throw new InvalidOperationException(string.Join("\n", errors.Select(d => d.ToString())));
         var result = CSharpGeneratorDriver.Create(new CallGenerator()).RunGenerators(tests).GetRunResult();
-        return result.Diagnostics.ToArray();
+        var diagnostics = await tests.WithAnalyzers([new InterceptionAnalyzer()]).GetAnalyzerDiagnosticsAsync();
+        return [.. result.Diagnostics, .. diagnostics];
     }
 
     private static CSharpCompilation Compile(string name, string source) =>

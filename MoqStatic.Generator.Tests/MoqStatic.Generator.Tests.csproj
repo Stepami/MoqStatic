@@ -13,7 +13,9 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+        <ProjectReference Include="../MoqStatic.Analyzers/MoqStatic.Analyzers.csproj" />
+        <ProjectReference Include="../MoqStatic.CodeFixes/MoqStatic.CodeFixes.csproj" />
         <PackageReference Include="TUnit" />
         <ProjectReference Include="../MoqStatic/MoqStatic.csproj" />
         <EmbeddedResource Include="../MoqStatic/tools/MoqStatic.Api.cs" LogicalName="MoqStatic.Api.cs" />

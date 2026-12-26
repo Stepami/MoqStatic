@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <IsRoslynComponent>true</IsRoslynComponent>
+        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+        <PackageId>MoqStatic.Analyzers</PackageId>
+        <PackageOutputPath>$(MSBuildProjectDirectory)/../MoqStatic/bin/$(Configuration)</PackageOutputPath>
+        <Description>Roslyn diagnostics and code fixes for MoqStatic interception expressions, argument matchers and mock lifetime.</Description>
+        <Authors>Stepami</Authors>
+        <Company>N/A</Company>
+        <Copyright>Copyright © Stepami 2026</Copyright>
+        <RepositoryUrl>https://github.com/Stepami/MoqStatic</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageProjectUrl>https://github.com/Stepami/MoqStatic</PackageProjectUrl>
+        <Title>MoqStatic.Analyzers</Title>
+        <PackageLicenseFile>LICENSE</PackageLicenseFile>
+        <PackageIcon>logo.png</PackageIcon>
+        <PackageTags>moqstatic;analyzer;codefix;roslyn;mocking;testing;csharp;dotnet</PackageTags>
+        <IsPackable>true</IsPackable>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+        <ProjectReference Include="../MoqStatic.CodeFixes/MoqStatic.CodeFixes.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="../LICENSE" Pack="true" Visible="false" PackagePath="" />
+        <None Include="../logo.png" Pack="true" Visible="false" PackagePath="" />
+        <Compile Include="../MoqStatic/InterceptionRules.cs" Link="InterceptionRules.cs" />
+        <None Include="../MoqStatic.CodeFixes/bin/$(Configuration)/netstandard2.0/MoqStatic.CodeFixes.dll"
+              Pack="true" PackagePath="analyzers/dotnet/cs/MoqStatic.CodeFixes.dll" Visible="false" />
+        <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
+    </ItemGroup>
+
+</Project>

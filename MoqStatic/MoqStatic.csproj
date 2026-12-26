@@ -22,14 +22,16 @@
         <PackageTags>mock;mocking;static;extension;non-virtual;sealed;interceptors;source-generator;roslyn;testing;csharp;dotnet</PackageTags>
         <IsPackable>true</IsPackable>
         <IncludeBuildOutput>false</IncludeBuildOutput>
-        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+        <ProjectReference Include="../MoqStatic.Analyzers/MoqStatic.Analyzers.csproj" PrivateAssets="none" />
     </ItemGroup>
 
     <ItemGroup>
+        <!-- The analyzer dependency has a framework group, but the package has no runtime assembly. -->
+        <None Update="_._" Pack="true" PackagePath="lib/$(TargetFramework)/_._" />
         <None Include="../LICENSE" Pack="true" Visible="false" PackagePath="" />
         <None Include="../logo.png" Pack="true" Visible="false" PackagePath="" />
         <None Update="build/MoqStatic.targets" Pack="true" PackagePath="build/MoqStatic.targets" />

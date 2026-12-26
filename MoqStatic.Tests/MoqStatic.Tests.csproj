@@ -25,10 +25,20 @@
         <PackageReference Include="MoqStatic" PrivateAssets="all" />
     </ItemGroup>
 
+    <Target Name="VerifyTransitiveAnalyzers" BeforeTargets="CoreCompile"
+            Condition="'$(MoqStaticPackageVersion)' != '' and '$(DesignTimeBuild)' != 'true'">
+        <Error Condition="'@(Analyzer->WithMetadataValue('Filename', 'MoqStatic.Analyzers'))' == ''"
+               Text="MoqStatic did not bring in its analyzers transitively." />
+        <Error Condition="'@(Analyzer->WithMetadataValue('Filename', 'MoqStatic.CodeFixes'))' == ''"
+               Text="MoqStatic did not bring in its code fixes transitively." />
+    </Target>
+
     <PropertyGroup Condition="'$(MoqStaticPackageVersion)' == ''">
         <MoqStaticGeneratorProject>$(MSBuildProjectDirectory)/../MoqStatic/MoqStatic.csproj</MoqStaticGeneratorProject>
     </PropertyGroup>
     <ItemGroup Condition="'$(MoqStaticPackageVersion)' == ''">
+        <ProjectReference Include="../MoqStatic.Analyzers/MoqStatic.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+        <ProjectReference Include="../MoqStatic.CodeFixes/MoqStatic.CodeFixes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <ProjectReference Include="$(MoqStaticGeneratorProject)" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
     <Import Project="../MoqStatic/build/MoqStatic.targets" Condition="'$(MoqStaticPackageVersion)' == ''" />

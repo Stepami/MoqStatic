@@ -3,28 +3,19 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using static MoqStatic.InterceptionRules;
 
 namespace MoqStatic;
 
 [Generator(LanguageNames.CSharp)]
 public sealed class CallGenerator : IIncrementalGenerator
 {
-    private static readonly DiagnosticDescriptor InvalidExpression = new(
-        "MOQS001", "Invalid interception expression",
-        "Use MoqStaticRoot.Intercept(() => receiver.Method(...)) with a direct method call",
-        "MoqStatic", DiagnosticSeverity.Error, true);
-
     private static readonly DiagnosticDescriptor UnsupportedSignature = new(
         "MOQS002", "Unsupported method signature", "MoqStatic cannot intercept '{0}': {1}",
         "MoqStatic", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor MissingTarget = new(
         "MOQS003", "Interception target not found", "No matching interceptable call to '{0}' in a referenced project",
-        "MoqStatic", DiagnosticSeverity.Error, true);
-
-    private static readonly DiagnosticDescriptor InvalidMatcher = new(
-        "MOQS004", "Invalid parameter matcher",
-        "Use Param.{0}<T> directly in a MoqStatic setup with the exact parameter type",
         "MoqStatic", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -62,10 +53,6 @@ public sealed class CallGenerator : IIncrementalGenerator
         internal IInvocationOperation Operation { get; } = operation;
         internal string Attribute => location.GetInterceptsLocationAttributeSyntax();
     }
-
-    private static InvocationExpressionSyntax? Body(InvocationExpressionSyntax setup) =>
-        setup.ArgumentList.Arguments.FirstOrDefault()?.Expression is ParenthesizedLambdaExpressionSyntax
-            { Body: InvocationExpressionSyntax body } ? body : null;
 
     private static string? Name(InvocationExpressionSyntax? call) => call?.Expression switch
     {
@@ -129,9 +116,7 @@ public sealed class CallGenerator : IIncrementalGenerator
         var setups = bySyntax.Values.Where(c => c.Method.Name == "Intercept" &&
             c.Method.ContainingType.ToDisplayString() == "MoqStatic.Generated.MoqStaticRoot").ToArray();
         var paramType = compilation.GetTypeByMetadataName("MoqStatic.Generated.Param");
-        var matchers = bySyntax.Values.Where(c => c.Method.Name is "Any" or "Is" &&
-            SymbolEqualityComparer.Default.Equals(c.Method.ContainingType, paramType)).ToDictionary(c => c.Syntax);
-        if (setups.Length == 0 && matchers.Count == 0) return;
+        if (setups.Length == 0) return;
         var slots = compilation.SourceModule.ReferencedAssemblySymbols
             .Select(a => a.GetTypeByMetadataName("MoqStatic.Generated." + Bridge(a)))
             .Where(t => t != null)
@@ -147,21 +132,16 @@ public sealed class CallGenerator : IIncrementalGenerator
             var setup = setups[i];
             if (Body(setup.Syntax) is not { } body || !bySyntax.TryGetValue(body, out var call) ||
                 !MatchesReturnType(setup.Method, call.Method))
-            {
-                ctx.ReportDiagnostic(Diagnostic.Create(InvalidExpression, setup.Syntax.GetLocation()));
                 continue;
-            }
 
             if (UnsupportedReason(call.Method) is { } reason)
             {
-                BindMatchers(call, matchers, null, i);
                 ctx.ReportDiagnostic(Diagnostic.Create(UnsupportedSignature, body.GetLocation(), call.Method, reason));
                 continue;
             }
 
             var signature = Signature(call.Method);
             var targets = slots[signature].ToArray();
-            var bindings = BindMatchers(call, matchers, targets.Length == 0 ? null : code, i);
             if (targets.Length == 0)
             {
                 // In the editor a project reference can be a live compilation without the test-only hooks.
@@ -171,7 +151,7 @@ public sealed class CallGenerator : IIncrementalGenerator
                 continue;
             }
 
-            var shape = new Shape(call.Method, bindings);
+            var shape = new Shape(call.Method, BindMatchers(call, bySyntax, paramType, code, i));
             var offset = !call.Method.IsStatic || call.Method.IsExtensionMethod ? 1 : 0;
             var start = call.Method.ReturnsVoid
                 ? $"MockScope Start{i}(global::System.Action call) => MoqStaticRoot.CaptureVoid(call);"
@@ -190,8 +170,6 @@ public sealed class CallGenerator : IIncrementalGenerator
                         }
                 """);
         }
-        foreach (var invalid in matchers.Values)
-            ctx.ReportDiagnostic(Diagnostic.Create(InvalidMatcher, invalid.Syntax.GetLocation(), invalid.Method.Name));
 
         ctx.AddSource("MoqStatic.Bindings.g.cs", code.AppendLine("    }\n}").ToString());
     }
@@ -220,28 +198,20 @@ public sealed class CallGenerator : IIncrementalGenerator
         return signatures;
     }
 
-    private static bool MatchesReturnType(IMethodSymbol setup, IMethodSymbol target) =>
-        target.ReturnsVoid ? setup.Arity == 0 :
-        setup.Arity == 1 && SymbolEqualityComparer.Default.Equals(target.ReturnType, setup.TypeArguments[0]);
-
     private enum MatcherKind { Any, Predicate }
 
-    private static Dictionary<int, MatcherKind> BindMatchers(Call call, Dictionary<InvocationExpressionSyntax, Call> matchers,
-        StringBuilder? code, int setupIndex)
+    private static Dictionary<int, MatcherKind> BindMatchers(Call call, Dictionary<InvocationExpressionSyntax, Call> bySyntax,
+        INamedTypeSymbol? paramType, StringBuilder code, int setupIndex)
     {
         var bindings = new Dictionary<int, MatcherKind>();
-        void Bind(IOperation? value, ITypeSymbol parameterType, int index)
+        foreach (var (value, index) in DirectMatchers(call.Operation))
         {
-            if (value is not IInvocationOperation { Syntax: InvocationExpressionSyntax syntax } ||
-                !matchers.TryGetValue(syntax, out var matcher) ||
-                !SymbolEqualityComparer.Default.Equals(matcher.Method.ReturnType, parameterType)) return;
+            if (!IsMatcher(value.TargetMethod, paramType) || value.Syntax is not InvocationExpressionSyntax syntax ||
+                !bySyntax.TryGetValue(syntax, out var matcher)) continue;
 
-            matchers.Remove(syntax);
             var isPredicate = matcher.Method.Name == "Is";
             bindings.Add(index, isPredicate ? MatcherKind.Predicate : MatcherKind.Any);
-            if (code == null) return;
-
-            var type = TypeName(parameterType);
+            var type = TypeName(matcher.Method.ReturnType);
             var result = call.Method.ReturnsVoid ? "global::System.ValueTuple" : TypeName(call.Method.ReturnType);
             var parameters = isPredicate ? $"global::System.Func<{type}, bool> predicate" : "";
             var capture = isPredicate ? $"Setup<{result}>.CapturePredicate({index}, predicate)" : "default";
@@ -251,12 +221,6 @@ public sealed class CallGenerator : IIncrementalGenerator
                         internal static {{type}} Match{{setupIndex}}_{{index}}({{parameters}}) => {{capture}};
                 """);
         }
-
-        // Named arguments are in evaluation order. Extension receivers already occupy ordinal zero.
-        Bind(call.Operation.Instance, call.Method.ContainingType, 0);
-        foreach (var argument in call.Operation.Arguments)
-            if (argument.Parameter is { } parameter)
-                Bind(argument.Value, parameter.Type, parameter.Ordinal + (call.Method.IsStatic ? 0 : 1));
 
         return bindings;
     }

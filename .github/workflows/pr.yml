@@ -31,7 +31,7 @@ jobs:
       - name: Tests
         run: dotnet test -c Debug --no-build -v n
       - name: Pack
-        run: dotnet pack MoqStatic/MoqStatic.csproj -c Debug --no-build -p:Version="$VERSION"
+        run: dotnet pack MoqStatic.slnx -c Debug --no-build -p:Version="$VERSION"
       - name: Clean the source-based test build
         run: dotnet clean MoqStatic.Tests/MoqStatic.Tests.csproj -c Debug
       - name: Test the local NuGet package
