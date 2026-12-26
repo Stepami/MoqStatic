@@ -33,7 +33,8 @@
         <None Include="../LICENSE" Pack="true" Visible="false" PackagePath="" />
         <None Include="../logo.png" Pack="true" Visible="false" PackagePath="" />
         <None Update="build/MoqStatic.targets" Pack="true" PackagePath="build/MoqStatic.targets" />
-        <Compile Remove="tools/MoqStatic.Api.cs" />
+        <Compile Remove="tools/MoqStatic.Api.cs;tools/MoqStatic.Async.cs" />
+        <None Include="tools/MoqStatic.Async.cs" Pack="true" PackagePath="tools/MoqStatic.Async.cs" />
         <None Include="tools/MoqStatic.Api.cs" Pack="true" PackagePath="tools/MoqStatic.Api.cs" />
         <None Update="tools/MoqStatic.props" Pack="true" PackagePath="tools/MoqStatic.props" />
         <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="tools/" Visible="false" />

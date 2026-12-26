@@ -9,8 +9,23 @@ namespace MoqStatic;
 [Generator(LanguageNames.CSharp)]
 public sealed class CallGenerator : IIncrementalGenerator
 {
-    private static readonly DiagnosticDescriptor InvalidTarget = new(
-        "MOQS001", "Invalid interception target", "{0}", "MoqStatic", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor InvalidExpression = new(
+        "MOQS001", "Invalid interception expression",
+        "Use MoqStaticRoot.Intercept(() => receiver.Method(...)) with a direct method call",
+        "MoqStatic", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UnsupportedSignature = new(
+        "MOQS002", "Unsupported method signature", "MoqStatic cannot intercept '{0}': {1}",
+        "MoqStatic", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor MissingTarget = new(
+        "MOQS003", "Interception target not found", "No matching interceptable call to '{0}' in a referenced project",
+        "MoqStatic", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor InvalidMatcher = new(
+        "MOQS004", "Invalid parameter matcher",
+        "Use Param.{0}<T> directly in a MoqStatic setup with the exact parameter type",
+        "MoqStatic", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -113,9 +128,9 @@ public sealed class CallGenerator : IIncrementalGenerator
         var bySyntax = calls.ToDictionary(c => c.Syntax);
         var setups = bySyntax.Values.Where(c => c.Method.Name == "Intercept" &&
             c.Method.ContainingType.ToDisplayString() == "MoqStatic.Generated.MoqStaticRoot").ToArray();
-        var anyType = compilation.GetTypeByMetadataName("MoqStatic.Generated.Param");
-        var matchers = bySyntax.Values.Where(c => c.Method.Name == "Any" &&
-            SymbolEqualityComparer.Default.Equals(c.Method.ContainingType, anyType)).ToDictionary(c => c.Syntax);
+        var paramType = compilation.GetTypeByMetadataName("MoqStatic.Generated.Param");
+        var matchers = bySyntax.Values.Where(c => c.Method.Name is "Any" or "Is" &&
+            SymbolEqualityComparer.Default.Equals(c.Method.ContainingType, paramType)).ToDictionary(c => c.Syntax);
         if (setups.Length == 0 && matchers.Count == 0) return;
         var slots = compilation.SourceModule.ReferencedAssemblySymbols
             .Select(a => a.GetTypeByMetadataName("MoqStatic.Generated." + Bridge(a)))
@@ -131,27 +146,33 @@ public sealed class CallGenerator : IIncrementalGenerator
         {
             var setup = setups[i];
             if (Body(setup.Syntax) is not { } body || !bySyntax.TryGetValue(body, out var call) ||
-                !Supported(call.Method) || !MatchesReturnType(setup.Method, call.Method))
+                !MatchesReturnType(setup.Method, call.Method))
             {
-                ctx.ReportDiagnostic(Diagnostic.Create(InvalidTarget, setup.Syntax.GetLocation(),
-                    "Use MoqStaticRoot.Intercept(() => receiver.Method(...)) with a direct method call."));
+                ctx.ReportDiagnostic(Diagnostic.Create(InvalidExpression, setup.Syntax.GetLocation()));
+                continue;
+            }
+
+            if (UnsupportedReason(call.Method) is { } reason)
+            {
+                BindMatchers(call, matchers, null, i);
+                ctx.ReportDiagnostic(Diagnostic.Create(UnsupportedSignature, body.GetLocation(), call.Method, reason));
                 continue;
             }
 
             var signature = Signature(call.Method);
             var targets = slots[signature].ToArray();
-            var wildcards = BindMatchers(call, matchers, targets.Length == 0 ? null : code, i);
+            var bindings = BindMatchers(call, matchers, targets.Length == 0 ? null : code, i);
             if (targets.Length == 0)
             {
                 // In the editor a project reference can be a live compilation without the test-only hooks.
                 sourceCalls ??= GetSourceCalls(compilation, setups, ctx.CancellationToken);
                 if (!sourceCalls.Contains(signature))
-                    ctx.ReportDiagnostic(Diagnostic.Create(InvalidTarget, body.GetLocation(),
-                        $"No matching interceptable call to '{call.Method}' in a referenced project."));
+                    ctx.ReportDiagnostic(Diagnostic.Create(MissingTarget, body.GetLocation(), call.Method));
                 continue;
             }
 
-            var shape = new Shape(call.Method, wildcards);
+            var shape = new Shape(call.Method, bindings);
+            var offset = !call.Method.IsStatic || call.Method.IsExtensionMethod ? 1 : 0;
             var start = call.Method.ReturnsVoid
                 ? $"MockScope Start{i}(global::System.Action call) => MoqStaticRoot.CaptureVoid(call);"
                 : $"Setup<{shape.Result}> Start{i}(global::System.Func<{shape.Result}> call) => Setup<{shape.Result}>.Capture(call);";
@@ -163,13 +184,14 @@ public sealed class CallGenerator : IIncrementalGenerator
 
                         {{call.Attribute}}
                         internal static {{shape.ReturnType}} Bind{{i}}({{shape.Parameters}})
-                            => Setup<{{shape.Result}}>.Bind<{{shape.ArgsType}}>(
-                                {{methodName}}, args => {{shape.Match}}, {{string.Join(", ", targets)}});
+                        {
+                            {{shape.Predicates}}{{(call.Method.ReturnsVoid ? "" : "return ")}}Setup<{{shape.Result}}>.Bind<{{shape.ArgsType}}>(
+                                {{methodName}}, {{offset}}, args => {{shape.Match}}, {{string.Join(", ", targets)}});
+                        }
                 """);
         }
         foreach (var invalid in matchers.Values)
-            ctx.ReportDiagnostic(Diagnostic.Create(InvalidTarget, invalid.Syntax.GetLocation(),
-                "Use Param.Any<T>() directly in a MoqStatic setup with the exact parameter type."));
+            ctx.ReportDiagnostic(Diagnostic.Create(InvalidMatcher, invalid.Syntax.GetLocation(), invalid.Method.Name));
 
         ctx.AddSource("MoqStatic.Bindings.g.cs", code.AppendLine("    }\n}").ToString());
     }
@@ -202,10 +224,12 @@ public sealed class CallGenerator : IIncrementalGenerator
         target.ReturnsVoid ? setup.Arity == 0 :
         setup.Arity == 1 && SymbolEqualityComparer.Default.Equals(target.ReturnType, setup.TypeArguments[0]);
 
-    private static HashSet<int> BindMatchers(Call call, Dictionary<InvocationExpressionSyntax, Call> matchers,
+    private enum MatcherKind { Any, Predicate }
+
+    private static Dictionary<int, MatcherKind> BindMatchers(Call call, Dictionary<InvocationExpressionSyntax, Call> matchers,
         StringBuilder? code, int setupIndex)
     {
-        var wildcards = new HashSet<int>();
+        var bindings = new Dictionary<int, MatcherKind>();
         void Bind(IOperation? value, ITypeSymbol parameterType, int index)
         {
             if (value is not IInvocationOperation { Syntax: InvocationExpressionSyntax syntax } ||
@@ -213,11 +237,18 @@ public sealed class CallGenerator : IIncrementalGenerator
                 !SymbolEqualityComparer.Default.Equals(matcher.Method.ReturnType, parameterType)) return;
 
             matchers.Remove(syntax);
-            wildcards.Add(index);
-            code?.AppendLine($$"""
+            var isPredicate = matcher.Method.Name == "Is";
+            bindings.Add(index, isPredicate ? MatcherKind.Predicate : MatcherKind.Any);
+            if (code == null) return;
+
+            var type = TypeName(parameterType);
+            var result = call.Method.ReturnsVoid ? "global::System.ValueTuple" : TypeName(call.Method.ReturnType);
+            var parameters = isPredicate ? $"global::System.Func<{type}, bool> predicate" : "";
+            var capture = isPredicate ? $"Setup<{result}>.CapturePredicate({index}, predicate)" : "default";
+            code.AppendLine($$"""
 
                         {{matcher.Attribute}}
-                        internal static {{TypeName(matcher.Method.ReturnType)}} Any{{setupIndex}}_{{index}}() => default;
+                        internal static {{type}} Match{{setupIndex}}_{{index}}({{parameters}}) => {{capture}};
                 """);
         }
 
@@ -227,7 +258,7 @@ public sealed class CallGenerator : IIncrementalGenerator
             if (argument.Parameter is { } parameter)
                 Bind(argument.Value, parameter.Type, parameter.Ordinal + (call.Method.IsStatic ? 0 : 1));
 
-        return wildcards;
+        return bindings;
     }
 
     private static string Bridge(IAssemblySymbol assembly) =>
@@ -239,11 +270,21 @@ public sealed class CallGenerator : IIncrementalGenerator
         $"{TypeName(method.ContainingType)}.{method.Name}<{string.Join(",", method.TypeArguments.Select(TypeName))}>" +
         $"({string.Join(",", method.Parameters.Select(p => p.RefKind + " " + TypeName(p.Type)))})";
 
-    private static bool Supported(IMethodSymbol method) =>
-        method.MethodKind == MethodKind.Ordinary && !method.ReturnsByRef && !method.ReturnsByRefReadonly &&
-        method.DeclaredAccessibility == Accessibility.Public && (method.IsStatic || !method.ContainingType.IsValueType) &&
-        Usable(method.ContainingType) && Usable(method.ReturnType) && method.TypeArguments.All(Usable) &&
-        method.Parameters.All(p => p.RefKind == RefKind.None && Usable(p.Type));
+    private static bool Supported(IMethodSymbol method) => UnsupportedReason(method) == null;
+
+    private static string? UnsupportedReason(IMethodSymbol method)
+    {
+        if (method.MethodKind != MethodKind.Ordinary || method.DeclaredAccessibility != Accessibility.Public)
+            return "only public ordinary methods are supported";
+        if (!method.IsStatic && method.ContainingType.IsValueType)
+            return "value-type instance methods are not supported";
+        if (method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Any(p => p.RefKind != RefKind.None))
+            return "ref, in and out parameters and ref returns are not supported";
+        if (!Usable(method.ContainingType) || !Usable(method.ReturnType) || !method.TypeArguments.All(Usable) ||
+            !method.Parameters.All(p => Usable(p.Type)))
+            return "the signature must use public, closed types that are not ref-like";
+        return null;
+    }
 
     private static bool Usable(ITypeSymbol type) => type switch
     {
@@ -256,8 +297,9 @@ public sealed class CallGenerator : IIncrementalGenerator
     private sealed class Shape
     {
         internal readonly string ReturnType, Result, Parameters, ArgsType, ArgsValue, Match, Original;
+        internal readonly string Predicates = "";
 
-        internal Shape(IMethodSymbol method, HashSet<int>? wildcards = null)
+        internal Shape(IMethodSymbol method, Dictionary<int, MatcherKind>? bindings = null)
         {
             ReturnType = TypeName(method.ReturnType);
             Result = method.ReturnsVoid ? "global::System.ValueTuple" : ReturnType;
@@ -282,7 +324,7 @@ public sealed class CallGenerator : IIncrementalGenerator
                 1 => $"new {ArgsType}(a0)",
                 _ => "(" + string.Join(", ", args) + ")"
             };
-            if (wildcards == null)
+            if (bindings == null)
             {
                 Match = "true";
                 return;
@@ -291,7 +333,15 @@ public sealed class CallGenerator : IIncrementalGenerator
             var checks = new List<string>();
             for (var i = 0; i < types.Count; i++)
             {
-                if (wildcards.Contains(i)) continue;
+                if (bindings.TryGetValue(i, out var kind))
+                {
+                    if (kind == MatcherKind.Predicate)
+                    {
+                        Predicates += $"var p{i} = Setup<{Result}>.GetPredicate<{TypeName(types[i])}>({i});\n            ";
+                        checks.Add($"p{i}(args.Item{i + 1})");
+                    }
+                    continue;
+                }
                 checks.Add(i == 0 && hasReceiver && types[i].IsReferenceType
                     ? "global::System.Object.ReferenceEquals(args.Item1, a0)"
                     : $"global::System.Collections.Generic.EqualityComparer<{TypeName(types[i])}>.Default.Equals(args.Item{i + 1}, a{i})");

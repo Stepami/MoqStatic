@@ -7,6 +7,7 @@
     <ItemGroup Condition="'@(_MoqStaticManifest)' == ''">
         <Using Include="MoqStatic.Generated" />
         <Compile Include="$(_MoqStaticTools)MoqStatic.Api.cs" Link="MoqStatic.Api.cs" Visible="false" />
+        <Compile Include="$(_MoqStaticTools)MoqStatic.Async.cs" Link="MoqStatic.Async.cs" Visible="false" />
         <Analyzer Include="$(_MoqStaticTools)MoqStatic.dll" Condition="'$(MoqStaticGeneratorProject)' == ''" />
         <_MoqStaticManifest Include="$(IntermediateOutputPath)MoqStatic.sources" />
         <ProjectReference Update="@(ProjectReference)">
@@ -27,7 +28,7 @@
             Condition="'$(DesignTimeBuild)' != 'true'">
         <ItemGroup>
             <_MoqStaticDefine Include="$(DefineConstants)" />
-            <_MoqStaticSource Include="@(Compile)" Exclude="$(_MoqStaticTools)MoqStatic.Api.cs;$(IntermediateOutputPath)**/*" />
+            <_MoqStaticSource Include="@(Compile)" Exclude="$(_MoqStaticTools)MoqStatic.Api.cs;$(_MoqStaticTools)MoqStatic.Async.cs;$(IntermediateOutputPath)**/*" />
             <FileWrites Include="@(_MoqStaticManifest)" />
         </ItemGroup>
         <WriteLinesToFile File="@(_MoqStaticManifest)" Lines="@(_MoqStaticDefine->'#define %(Identity)');@(_MoqStaticSource->'%(FullPath)')"

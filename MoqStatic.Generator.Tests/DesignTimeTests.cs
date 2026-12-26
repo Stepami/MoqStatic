@@ -19,12 +19,40 @@ public class DesignTimeTests
 
         var diagnostics = Check(service.ToMetadataReference(), """
             MoqStaticRoot.Intercept(() => service.Read(Param.Any<int>())).Returns(7);
+            MoqStaticRoot.Intercept(() => service.Read(Param.Is<int>(id => id > 0))).Returns(9);
             MoqStaticRoot.Intercept(() => service.Read(Param.Any<string>())).Returns(8);
             """);
 
         await Assert.That(diagnostics.Length).IsEqualTo(1);
-        await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS001");
+        await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS003");
         await Assert.That(diagnostics[0].GetMessage()).Contains("Service.Read(string)");
+    }
+
+    [Test]
+    [Arguments("MoqStaticRoot.Intercept(() => service.Read(1) + 1);", "MOQS001")]
+    [Arguments("int id = 0; MoqStaticRoot.Intercept(() => service.Update(ref id));", "MOQS002")]
+    [Arguments("int id = 0; MoqStaticRoot.Intercept(() => service.Update(ref id, Param.Any<int>()));", "MOQS002")]
+    [Arguments("MoqStaticRoot.Intercept(() => service.Read(Param.Is<int>(id => id > 0) + 1));", "MOQS004")]
+    [Arguments("_ = Param.Any<int>();", "MOQS004")]
+    [Arguments("_ = Param.Is<int>(id => id > 0);", "MOQS004")]
+    public async Task LiveProject_InvalidSetup_ReportsOnlyTheExpectedError(string setup, string expectedId)
+    {
+        var service = Compile("Service", """
+            public class Service
+            {
+                public int Read(int id) => id;
+                public void Update(ref int id) => id++;
+                public void Update(ref int id, int value) => id = value;
+                public int Run() { int id = 0; Update(ref id); return Read(id); }
+            }
+            """);
+
+        var diagnostics = Check(service.ToMetadataReference(), setup);
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Id).IsEqualTo(expectedId);
+        await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(diagnostics[0].Location.SourceTree?.FilePath).IsEqualTo("Tests.cs");
     }
 
     [Test]
@@ -39,7 +67,7 @@ public class DesignTimeTests
         var diagnostics = Check(MetadataReference.CreateFromImage(buffer.ToArray()), setup);
 
         await Assert.That(diagnostics.Length).IsEqualTo(1);
-        await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS001");
+        await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS003");
     }
 
     private static Diagnostic[] Check(MetadataReference service, string setup)
