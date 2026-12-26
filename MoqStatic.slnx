@@ -1,0 +1,17 @@
+<Solution>
+    <Folder Name="/SolutionItems/">
+        <File Path=".gitignore"/>
+        <File Path="Directory.Packages.props"/>
+        <File Path="GitVersion.yml"/>
+        <File Path="global.json"/>
+        <File Path="LICENSE"/>
+        <File Path="logo.png"/>
+    </Folder>
+    <Folder Name="/SolutionItems/Workflows/">
+        <File Path=".github/workflows/master.yml"/>
+        <File Path=".github/workflows/pr.yml"/>
+    </Folder>
+    <Project Path="MoqStatic.Tests/MoqStatic.Tests.csproj"/>
+    <Project Path="MoqStatic.Sample/MoqStatic.Sample.csproj"/>
+    <Project Path="MoqStatic/MoqStatic.csproj"/>
+</Solution>

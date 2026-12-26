@@ -1,0 +1,32 @@
+<Project>
+    <!-- The SDK appends TFM and RID after this import. Reuse the regular NuGet assets file. -->
+    <PropertyGroup Condition="'$(MSBuildProjectFullPath)' == '$(MoqStaticTarget)'">
+        <IntermediateOutputPath>$(BaseIntermediateOutputPath)MoqStatic/$(MoqStaticScope)/$(Configuration)/</IntermediateOutputPath>
+        <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">bin/</BaseOutputPath>
+        <OutputPath>$([MSBuild]::EnsureTrailingSlash('$(BaseOutputPath)'))MoqStatic/$(MoqStaticScope)/$(Configuration)/</OutputPath>
+        <InterceptorsNamespaces>$(InterceptorsNamespaces);MoqStaticGenerated</InterceptorsNamespaces>
+        <EmitCompilerGeneratedFiles Condition="'$(EmitCompilerGeneratedFiles)' == ''">true</EmitCompilerGeneratedFiles>
+        <IsPackable>false</IsPackable>
+        <IsPublishable>false</IsPublishable>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(MSBuildProjectFullPath)' == '$(MoqStaticTarget)'">
+        <Analyzer Include="$(MSBuildThisFileDirectory)MoqStatic.dll" Condition="'$(MoqStaticGeneratorProject)' == ''" />
+        <ProjectReference Include="$(MoqStaticGeneratorProject)" Condition="'$(MoqStaticGeneratorProject)' != ''"
+                          OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+        <ProjectReference Update="@(ProjectReference)">
+            <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);BeforeTargetFrameworkInferenceTargets;MoqStaticManifest;MoqStaticTarget;MoqStaticScope;MoqStaticGeneratorProject</GlobalPropertiesToRemove>
+        </ProjectReference>
+    </ItemGroup>
+
+    <Target Name="MoqStaticReadSources" BeforeTargets="CoreCompile"
+            Condition="'$(MSBuildProjectFullPath)' == '$(MoqStaticTarget)'">
+        <ReadLinesFromFile File="$(MoqStaticManifest)">
+            <Output TaskParameter="Lines" ItemName="_MoqStaticLine" />
+        </ReadLinesFromFile>
+        <ItemGroup>
+            <AdditionalFiles Include="$(MoqStaticManifest)" />
+            <AdditionalFiles Include="@(_MoqStaticLine)" Condition="'%(_MoqStaticLine.Extension)' == '.cs'" />
+        </ItemGroup>
+    </Target>
+</Project>

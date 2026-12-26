@@ -1,0 +1,34 @@
+<Project>
+    <PropertyGroup>
+        <_MoqStaticTools>$(MSBuildThisFileDirectory)../tools/</_MoqStaticTools>
+        <InterceptorsNamespaces>$(InterceptorsNamespaces);MoqStaticGenerated</InterceptorsNamespaces>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Using Include="MoqStaticGenerated" />
+        <Compile Include="$(_MoqStaticTools)MoqStatic.Api.cs" Link="MoqStatic.Api.cs" Visible="false" />
+        <Analyzer Include="$(_MoqStaticTools)MoqStatic.dll" Condition="'$(MoqStaticGeneratorProject)' == ''" />
+        <_MoqStaticManifest Include="$(IntermediateOutputPath)MoqStatic.sources" />
+        <ProjectReference Update="@(ProjectReference)">
+            <AdditionalProperties Condition="'%(ProjectReference.Extension)' == '.csproj'
+                                         and '%(ProjectReference.ReferenceOutputAssembly)' != 'false'
+                                         and '%(ProjectReference.MoqStatic)' != 'false'">%(ProjectReference.AdditionalProperties);
+                BeforeTargetFrameworkInferenceTargets=$(_MoqStaticTools)MoqStatic.props;
+                MoqStaticTarget=%(ProjectReference.FullPath);
+                MoqStaticManifest=@(_MoqStaticManifest->'%(FullPath)');
+                MoqStaticScope=$(MSBuildProjectName);
+                MoqStaticGeneratorProject=$(MoqStaticGeneratorProject)</AdditionalProperties>
+        </ProjectReference>
+    </ItemGroup>
+
+    <!-- Snapshot evaluated project items, including linked sources, before compiling references. -->
+    <Target Name="MoqStaticCollectSources" BeforeTargets="ResolveProjectReferences" DependsOnTargets="PrepareForBuild">
+        <ItemGroup>
+            <_MoqStaticDefine Include="$(DefineConstants)" />
+            <_MoqStaticSource Include="@(Compile)" Exclude="$(_MoqStaticTools)MoqStatic.Api.cs;$(IntermediateOutputPath)**/*" />
+            <FileWrites Include="@(_MoqStaticManifest)" />
+        </ItemGroup>
+        <WriteLinesToFile File="@(_MoqStaticManifest)" Lines="@(_MoqStaticDefine->'#define %(Identity)');@(_MoqStaticSource->'%(FullPath)')"
+                          Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+    </Target>
+</Project>

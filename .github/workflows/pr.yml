@@ -1,0 +1,38 @@
+name: Development Workflow
+
+on:
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: 0.0.0-ci.${{ github.run_id }}.${{ github.run_attempt }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Restore
+        run: dotnet restore
+      - name: Build
+        run: dotnet build --no-restore -c Debug -v n
+      - name: Tests
+        run: dotnet test -c Debug --no-build -v n
+      - name: Pack
+        run: dotnet pack MoqStatic/MoqStatic.csproj -c Debug --no-build -p:Version="$VERSION"
+      - name: Clean the source-based test build
+        run: dotnet clean MoqStatic.Tests/MoqStatic.Tests.csproj -c Debug
+      - name: Test the local NuGet package
+        run: dotnet test --project MoqStatic.Tests -c Debug -p:MoqStaticPackageVersion="$VERSION"
