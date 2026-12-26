@@ -33,7 +33,7 @@
 
     <ItemGroup>
         <None Include="../LICENSE" Pack="true" Visible="false" PackagePath="" />
-        <None Include="../logo.png" Pack="true" Visible="false" PackagePath="" />
+        <None Update="logo.png" Pack="true" PackagePath="" />
         <Compile Include="../MoqStatic/InterceptionRules.cs" Link="InterceptionRules.cs" />
         <None Include="../MoqStatic.CodeFixes/bin/$(Configuration)/netstandard2.0/MoqStatic.CodeFixes.dll"
               Pack="true" PackagePath="analyzers/dotnet/cs/MoqStatic.CodeFixes.dll" Visible="false" />
