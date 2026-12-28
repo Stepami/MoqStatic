@@ -57,6 +57,72 @@ public class DesignTimeTests
     }
 
     [Test]
+    [Arguments("service.Source.Read()")]
+    [Arguments("service.Source.DefaultRead()")]
+    [Arguments("service.Load()")]
+    [Arguments("service.Read()")]
+    [Arguments("service.Get()")]
+    public async Task LiveProject_InterfaceAndOverridableCalls_ReportOnlyUnsupportedSignature(string call)
+    {
+        var service = Compile("Service", """
+            public interface ISource
+            {
+                int Read();
+                int DefaultRead() => 1;
+            }
+            public class Base { public virtual int Get() => 0; }
+            public abstract class Service : Base
+            {
+                public ISource Source => null!;
+                public abstract int Load();
+                public virtual int Read() => 1;
+                public override int Get() => 2;
+                public int Run() => Source.Read() + Source.DefaultRead() + Load() + Read() + Get();
+            }
+            """);
+
+        var diagnostics = await Check(service.ToMetadataReference(),
+            $"MoqStaticRoot.Intercept(() => {call}).Returns(7);");
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Id).IsEqualTo("MOQS002");
+        await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(diagnostics[0].Location.SourceTree?.GetText().ToString(diagnostics[0].Location.SourceSpan))
+            .IsEqualTo(call);
+    }
+
+    [Test]
+    public async Task LiveProject_StaticExtensionNonVirtualAndSealedCalls_AreSupported()
+    {
+        var service = Compile("Service", """
+            public interface ISource { }
+            public static class Extensions { public static int Read(this ISource source) => 1; }
+            public class Base { public virtual int Get() => 0; }
+            public sealed class Closed : Base { public override int Get() => 1; }
+            public class Service : Base
+            {
+                public static int Create() => 1;
+                public int Read() => 2;
+                public sealed override int Get() => 3;
+                public int Run(ISource source, Closed other) =>
+                    Create() + source.Read() + Read() + Get() + other.Get();
+            }
+            """);
+
+        var diagnostics = await Check(service.ToMetadataReference(), """
+            ISource source = null!;
+            var other = new Closed();
+            MoqStaticRoot.Intercept(() => Service.Create()).Returns(7);
+            MoqStaticRoot.Intercept(() => source.Read()).Returns(7);
+            MoqStaticRoot.Intercept(() => service.Read()).Returns(7);
+            MoqStaticRoot.Intercept(() => service.Get()).Returns(7);
+            MoqStaticRoot.Intercept(() => other.Get()).Returns(7);
+            """);
+
+        await Assert.That(diagnostics.Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task LiveProject_SharedTransitiveDependency_ReportsOnlyTheMissingCall()
     {
         var leaf = Compile("Domain", "public class Entity { public System.Guid Id() => System.Guid.NewGuid(); }");

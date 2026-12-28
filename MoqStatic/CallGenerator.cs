@@ -258,6 +258,11 @@ public sealed class CallGenerator : IIncrementalGenerator
     {
         if (method.MethodKind != MethodKind.Ordinary || method.DeclaredAccessibility != Accessibility.Public)
             return "only public ordinary methods are supported";
+        if (!method.IsStatic && method.ContainingType.TypeKind == TypeKind.Interface)
+            return "interface instance methods are not supported";
+        if (method.IsAbstract || ((method.IsVirtual || method.IsOverride) &&
+            !method.IsSealed && !method.ContainingType.IsSealed))
+            return "overridable methods are not supported";
         if (!method.IsStatic && method.ContainingType.IsValueType)
             return "value-type instance methods are not supported";
         if (method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Any(p => p.RefKind != RefKind.None))

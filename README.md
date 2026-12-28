@@ -141,7 +141,9 @@ MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compile
 
 - **Scope.** Active mocks flow across `await` and `Task.Run` through `AsyncLocal`. The `using` declaration restores the previous behavior even if the test throws. [See lifetime tests](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/MockLifetimeTests.cs).
 - **Third-party libraries.** You can mock a call from your service to a NuGet package. Calls made inside a precompiled DLL stay untouched.
-- **Supported signatures.** Use direct calls to public methods with concrete type arguments. Constructors, property access, `ref` returns, `ref`/`in`/`out` parameters, and instance methods on value types are outside the current scope.
+- **Supported methods.** Mock public static methods, extension methods and non-overridable instance methods on reference types. Sealed overrides and overrides declared in sealed classes are supported. Extensions on interfaces such as `IMongoCollection<T>.Find` are static calls.
+- **Unsupported calls.** Direct calls to interface instance methods (including default implementations), abstract methods and overridable methods produce `MOQS002`. For example, use an interface mock for `IMongoCollection<T>.InsertOneAsync`.
+- **Signatures.** Use public, closed types. Constructors, properties, indexers, `ref` returns, `ref`/`in`/`out` parameters, ref-like types and instance methods on value types are outside the current scope.
 
 ## Support MoqStatic
 
