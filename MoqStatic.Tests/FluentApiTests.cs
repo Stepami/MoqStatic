@@ -70,19 +70,19 @@ public class FluentApiTests
     [Test]
     public async Task VoidGenericThrows_RestoresOriginalOnDispose()
     {
-        using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
-        using var session = client.StartSession();
-        var time = new BsonTimestamp(11);
+        using var cancellation = new CancellationTokenSource();
+        var delay = new RetryDelay(cancellation);
 
-        using (var mock = MoqStaticRoot.Intercept(() => session.AdvanceOperationTime(time))
+        using (var mock = MoqStaticRoot.Intercept(() => cancellation.Cancel())
             .Throws<InvalidOperationException>())
         {
-            await Assert.That(() => session.AdvanceTo(time)).Throws<InvalidOperationException>();
+            await Assert.That(() => delay.Cancel()).Throws<InvalidOperationException>();
             mock.Verify();
+            await Assert.That(cancellation.IsCancellationRequested).IsFalse();
         }
 
-        session.AdvanceTo(time);
-        await Assert.That(session.OperationTime).IsEqualTo(time);
+        delay.Cancel();
+        await Assert.That(cancellation.IsCancellationRequested).IsTrue();
     }
 
     [Test]

@@ -79,7 +79,7 @@ Trying to mock `IMongoCollection.Find` with Moq can lead to this `NotSupportedEx
 
 MoqStatic lets you intercept `Find` directly, including the overload that takes an `IClientSessionHandle`.
 
-Here, [`TryAdd`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) checks for an existing user before inserting one. Return a match and verify that the service skips the write.
+Here, [`TryAdd`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) checks for an existing user before inserting one. Return an existing user and verify both extension calls.
 
 ```csharp
 using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
@@ -93,15 +93,12 @@ using var find = MoqStaticRoot.Intercept(() => users.Find(session, filter))
     .Returns(query);
 using var first = MoqStaticRoot.Intercept(() => query.FirstOrDefaultAsync())
     .ReturnsAsync(new User());
-using var insert = MoqStaticRoot.Intercept(() => users.InsertOneAsync(session, Param.Any<User>()))
-    .ReturnsAsync();
 
 var added = await service.TryAdd(users, session, filter, new User(), default);
 
 await Assert.That(added).IsFalse();
 find.Verify();
 first.Verify();
-insert.Verify(Attempts.Never);
 ```
 
 Creating `query` builds a fluent query locally. The mock supplies the result when the service calls `FirstOrDefaultAsync()`. You can test this branch without setting up a cursor or depending on the driver's internal call sequence.
@@ -142,9 +139,12 @@ prices.Verify(Attempts.Once);
 
 MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compiles a separate copy of each eligible project for your tests. The .NET SDK resolves shared dependencies and rejects circular project references. At each selected call site, the compiler redirects the call to generated code that checks for a matching mock. The generated code uses typed delegates without runtime reflection or IL patching. The regular production build stays unchanged.
 
+- **Discovery.** Before the tests compile, the generator compares setup syntax with method symbols in each project. It filters by name, receiver form, argument count, parameter names, explicit generic arguments and known argument types. If a test expression is ambiguous, multiple candidates may get interceptors. The test compiler selects the overload that the mock binds to.
 - **Scope.** Active mocks flow across `await` and `Task.Run` through `AsyncLocal`. The `using` declaration restores the previous behavior even if the test throws. [See lifetime tests](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/MockLifetimeTests.cs).
 - **Third-party libraries.** You can mock a call from your service to a NuGet package. Calls made inside a precompiled DLL stay untouched.
-- **Supported signatures.** Use direct calls to public methods with concrete type arguments. Constructors, property access, `ref` returns, `ref`/`in`/`out` parameters, and instance methods on value types are outside the current scope.
+- **Supported methods.** Mock public static methods, extension methods and non-overridable instance methods on reference types. Sealed overrides and overrides declared in sealed classes are supported. Extensions on interfaces such as `IMongoCollection<T>.Find` are static calls.
+- **Unsupported calls.** Direct calls to interface instance methods (including default implementations), abstract methods and overridable methods produce `MOQS002`. For example, use an interface mock for `IMongoCollection<T>.InsertOneAsync`.
+- **Signatures.** Use public, closed types. Constructors, properties, indexers, `ref` returns, `ref`/`in`/`out` parameters, ref-like types and instance methods on value types are outside the current scope.
 
 ## Support MoqStatic
 
