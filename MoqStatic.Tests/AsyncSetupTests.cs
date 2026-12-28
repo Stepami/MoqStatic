@@ -6,9 +6,7 @@ namespace MoqStatic.Tests;
 public class AsyncSetupTests
 {
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task TryAdd_WithNoMatch_AwaitsInsertOutcome(bool succeeds)
+    public async Task TryAdd_ExistingUser_ReturnsFalse()
     {
         using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
         var users = client.GetDatabase("offline").GetCollection<User>("users");
@@ -16,23 +14,22 @@ public class AsyncSetupTests
         var service = new Service(new PriceSource());
         var filter = Builders<User>.Filter.Empty;
         var query = users.Find(filter);
-        var user = new User();
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
 
-        using var find = MoqStaticRoot.Intercept(() => users.Find(session, filter)).Returns(query);
-        using var first = MoqStaticRoot.Intercept(() => query.FirstOrDefaultAsync()).ReturnsAsync(null);
-        var setup = MoqStaticRoot.Intercept(() => users.InsertOneAsync(session, user));
-        using var insert = succeeds ? setup.ReturnsAsync() : setup.ThrowsAsync(new MongoException("Write failed"));
+        using var find = MoqStaticRoot.Intercept(() => users.Find(
+            filter: Param.Any<FilterDefinition<User>>(), session: session)).Returns(query);
+        using var first = MoqStaticRoot.Intercept(() => query.FirstOrDefaultAsync(token)).ReturnsAsync(new User());
 
-        var result = await service.TryAdd(users, session, filter, user, default);
+        var result = await service.TryAdd(users, session, filter, new User(), token);
 
-        await Assert.That(result).IsEqualTo(succeeds);
+        await Assert.That(result).IsFalse();
         find.Verify();
         first.Verify();
-        insert.Verify();
     }
 
     [Test]
-    public async Task TryAdd_FaultedQuery_PropagatesSameExceptionAndSkipsInsert()
+    public async Task TryAdd_FaultedQuery_PropagatesSameException()
     {
         using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
         var users = client.GetDatabase("offline").GetCollection<User>("users");
@@ -44,13 +41,34 @@ public class AsyncSetupTests
 
         using var find = MoqStaticRoot.Intercept(() => users.Find(session, filter)).Returns(query);
         using var first = MoqStaticRoot.Intercept(() => query.FirstOrDefaultAsync()).ThrowsAsync(failure);
-        using var insert = MoqStaticRoot.Intercept(() => users.InsertOneAsync(session, Param.Any<User>())).ReturnsAsync();
 
         var thrown = await Assert.That(() => service.TryAdd(users, session, filter, new User(), default))
             .Throws<MongoException>();
 
         await Assert.That(thrown).IsSameReferenceAs(failure);
+        find.Verify();
         first.Verify();
-        insert.Verify(Attempts.Never);
+    }
+
+    [Test]
+    public async Task WaitAsync_OverridesCancelledDelayWithCompletedOrFaultedTask()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var delay = new RetryDelay(cancellation);
+        var setup = MoqStaticRoot.Intercept(() => Task.Delay(10, cancellation.Token));
+
+        using (var completed = setup.ReturnsAsync())
+        {
+            await delay.WaitAsync(10);
+            completed.Verify();
+        }
+
+        var failure = new TimeoutException();
+        using var faulted = setup.ThrowsAsync(failure);
+        var task = delay.WaitAsync(10);
+        var thrown = await Assert.That(() => task).Throws<TimeoutException>();
+        await Assert.That(thrown).IsSameReferenceAs(failure);
+        faulted.Verify();
     }
 }

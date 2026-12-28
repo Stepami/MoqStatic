@@ -79,7 +79,7 @@ Trying to mock `IMongoCollection.Find` with Moq can lead to this `NotSupportedEx
 
 MoqStatic lets you intercept `Find` directly, including the overload that takes an `IClientSessionHandle`.
 
-Here, [`TryAdd`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) checks for an existing user before inserting one. Return a match and verify that the service skips the write.
+Here, [`TryAdd`](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Sample/Service.cs) checks for an existing user before inserting one. Return an existing user and verify both extension calls.
 
 ```csharp
 using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
@@ -93,15 +93,12 @@ using var find = MoqStaticRoot.Intercept(() => users.Find(session, filter))
     .Returns(query);
 using var first = MoqStaticRoot.Intercept(() => query.FirstOrDefaultAsync())
     .ReturnsAsync(new User());
-using var insert = MoqStaticRoot.Intercept(() => users.InsertOneAsync(session, Param.Any<User>()))
-    .ReturnsAsync();
 
 var added = await service.TryAdd(users, session, filter, new User(), default);
 
 await Assert.That(added).IsFalse();
 find.Verify();
 first.Verify();
-insert.Verify(Attempts.Never);
 ```
 
 Creating `query` builds a fluent query locally. The mock supplies the result when the service calls `FirstOrDefaultAsync()`. You can test this branch without setting up a cursor or depending on the driver's internal call sequence.

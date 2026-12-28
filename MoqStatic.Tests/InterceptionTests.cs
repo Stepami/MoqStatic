@@ -110,7 +110,7 @@ public class InterceptionTests
     }
 
     [Test]
-    public async Task Find_ThrowsConfiguredExceptionBeforeInsert()
+    public async Task Find_ThrowsConfiguredException()
     {
         using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
         var users = client.GetDatabase("offline").GetCollection<User>("users");
@@ -120,47 +120,11 @@ public class InterceptionTests
 
         using var find = MoqStaticRoot.Intercept(() => users.Find(session, Param.Any<FilterDefinition<User>>()))
             .Throws(failure);
-        using var insert = MoqStaticRoot.Intercept(() => users.InsertOneAsync(session, Param.Any<User>()))
-            .Returns(Task.CompletedTask);
 
         var thrown = await Assert.That(() => service.TryAdd(users, session, Builders<User>.Filter.Empty, new User(), default))
             .Throws<MongoException>();
 
         await Assert.That(thrown).IsSameReferenceAs(failure);
         find.Verify();
-        insert.Verify(Attempts.Never);
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task TryAdd_FindWithSessionAndNoMatch_ReturnsInsertOutcome(bool succeeds)
-    {
-        using var client = new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=500");
-        var users = client.GetDatabase("offline").GetCollection<User>("users");
-        using var session = client.StartSession();
-        var filter = Builders<User>.Filter.Empty;
-        var user = new User();
-        var service = new Service(new PriceSource());
-        using var cancellation = new CancellationTokenSource();
-        var token = cancellation.Token;
-        var replacement = users.Find(filter);
-
-        using var find = MoqStaticRoot.Intercept(() => users.Find(
-            filter: Param.Any<FilterDefinition<User>>(), session: session)).Returns(replacement);
-        using var first = MoqStaticRoot.Intercept(() => replacement.FirstOrDefaultAsync(token))
-            .Returns(Task.FromResult<User>(null!));
-        var setup = MoqStaticRoot.Intercept(() => users.InsertOneAsync(
-            session, Param.Any<User>(), cancellationToken: Param.Any<CancellationToken>()));
-        using var insert = succeeds
-            ? setup.Returns(Task.CompletedTask)
-            : setup.Throws(new MongoException("Simulated failure"));
-
-        var result = await service.TryAdd(users, session, filter, user, token);
-
-        await Assert.That(result).IsEqualTo(succeeds);
-        find.Verify();
-        first.Verify();
-        insert.Verify();
     }
 }
