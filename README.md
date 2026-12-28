@@ -139,6 +139,7 @@ prices.Verify(Attempts.Once);
 
 MoqStatic uses **Roslyn source generators and C# interceptors**. MSBuild compiles a separate copy of each eligible project for your tests. The .NET SDK resolves shared dependencies and rejects circular project references. At each selected call site, the compiler redirects the call to generated code that checks for a matching mock. The generated code uses typed delegates without runtime reflection or IL patching. The regular production build stays unchanged.
 
+- **Discovery.** Before the tests compile, the generator compares setup syntax with method symbols in each project. It filters by name, receiver form, argument count, parameter names, explicit generic arguments and known argument types. If a test expression is ambiguous, multiple candidates may get interceptors. The test compiler selects the overload that the mock binds to.
 - **Scope.** Active mocks flow across `await` and `Task.Run` through `AsyncLocal`. The `using` declaration restores the previous behavior even if the test throws. [See lifetime tests](https://github.com/Stepami/MoqStatic/blob/master/MoqStatic.Tests/MockLifetimeTests.cs).
 - **Third-party libraries.** You can mock a call from your service to a NuGet package. Calls made inside a precompiled DLL stay untouched.
 - **Supported methods.** Mock public static methods, extension methods and non-overridable instance methods on reference types. Sealed overrides and overrides declared in sealed classes are supported. Extensions on interfaces such as `IMongoCollection<T>.Find` are static calls.

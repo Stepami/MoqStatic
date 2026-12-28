@@ -20,30 +20,62 @@ public sealed class CallGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var sources = context.AdditionalTextsProvider.Where(static file =>
-            Path.GetFileName(file.Path) == "MoqStatic.sources" || file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+        var setups = context.AdditionalTextsProvider.Where(static file =>
+                Path.GetFileName(file.Path) == "MoqStatic.sources" || file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            .Collect()
+            .Select(static (files, token) => ReadSetups(files, token));
 
+        // Reject unrelated names before asking Roslyn for operations and interceptor locations.
         var calls = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is InvocationExpressionSyntax,
-            static (ctx, token) =>
-            {
-                var call = (InvocationExpressionSyntax)ctx.Node;
-                var operation = ctx.SemanticModel.GetOperation(call, token) as IInvocationOperation;
-                var location = ctx.SemanticModel.GetInterceptableLocation(call, token);
-                return operation == null || location == null ? null :
-                    new Call(call, operation, location);
-            }).Where(static call => call != null).Select(static (call, _) => call!);
+                static (node, _) => node is InvocationExpressionSyntax,
+                static (ctx, _) => (InvocationExpressionSyntax)ctx.Node)
+            .Combine(setups)
+            .Where(static pair => pair.Right is { } patterns
+                ? Name(pair.Left) is { } name && patterns.Contains(name)
+                : Name(pair.Left) is "Intercept" or "Is" or "Any" || pair.Left.Parent is ParenthesizedLambdaExpressionSyntax)
+            .Select(static (pair, _) => pair.Left)
+            .Collect();
 
-        context.RegisterSourceOutput(context.CompilationProvider.Combine(calls.Collect()).Combine(sources.Collect()),
+        context.RegisterSourceOutput(context.CompilationProvider.Combine(calls).Combine(setups),
             static (ctx, input) =>
             {
-                var (compilation, invocations) = input.Left;
-                var manifest = input.Right.FirstOrDefault(f => Path.GetFileName(f.Path) == "MoqStatic.sources");
-                if (manifest == null)
-                    EmitTests(ctx, compilation, invocations);
+                var (compilation, syntax) = input.Left;
+                var calls = BindCalls(compilation, syntax, input.Right, ctx.CancellationToken);
+                if (input.Right == null)
+                    EmitTests(ctx, compilation, calls);
                 else
-                    EmitService(ctx, compilation, invocations, manifest, input.Right);
+                    EmitService(ctx, compilation, calls);
             });
+    }
+
+    private static IEnumerable<Call> BindCalls(Compilation compilation, IEnumerable<InvocationExpressionSyntax> syntax,
+        ILookup<string, SetupPattern>? setups, CancellationToken token)
+    {
+        var matches = new Dictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
+        SemanticModel? model = null;
+        foreach (var call in syntax)
+        {
+            token.ThrowIfCancellationRequested();
+            if (model?.SyntaxTree != call.SyntaxTree)
+                model = compilation.GetSemanticModel(call.SyntaxTree);
+
+            if (model.GetOperation(call, token) is not IInvocationOperation operation) continue;
+            if (setups != null)
+            {
+                var method = operation.TargetMethod;
+                if (!matches.TryGetValue(method, out var keep))
+                {
+                    // All sites of a closed method share one interceptor, even with different call syntax.
+                    keep = Supported(method) && setups[method.Name]
+                        .Any(pattern => pattern.Matches(method, model, call.SpanStart));
+                    matches.Add(method, keep);
+                }
+                if (!keep) continue;
+            }
+
+            if (model.GetInterceptableLocation(call, token) is { } location)
+                yield return new Call(call, operation, location);
+        }
     }
 
     private sealed class Call(InvocationExpressionSyntax syntax, IInvocationOperation operation, InterceptableLocation location)
@@ -54,40 +86,57 @@ public sealed class CallGenerator : IIncrementalGenerator
         internal string Attribute => location.GetInterceptsLocationAttributeSyntax();
     }
 
-    private static string? Name(InvocationExpressionSyntax? call) => call?.Expression switch
+    private static SimpleNameSyntax? MethodName(InvocationExpressionSyntax? call) => call?.Expression switch
     {
-        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-        SimpleNameSyntax name => name.Identifier.ValueText,
+        MemberAccessExpressionSyntax access => access.Name,
+        MemberBindingExpressionSyntax binding => binding.Name,
+        SimpleNameSyntax name => name,
         _ => null
     };
 
-    // The referenced project builds first, before the test types can be bound. Only collect candidate names here.
-    private static void EmitService(SourceProductionContext ctx, Compilation compilation, IEnumerable<Call> calls,
-        AdditionalText manifest, IEnumerable<AdditionalText> files)
+    private static string? Name(InvocationExpressionSyntax? call) => MethodName(call)?.Identifier.ValueText;
+
+    // Only the test project can bind its own setups. Service builds receive their syntax as additional text.
+    private static ILookup<string, SetupPattern>? ReadSetups(IEnumerable<AdditionalText> files, CancellationToken token)
     {
+        var manifest = files.FirstOrDefault(f => Path.GetFileName(f.Path) == "MoqStatic.sources");
+        if (manifest == null) return null;
+
         const string define = "#define ";
-        var lines = manifest.GetText(ctx.CancellationToken)!.Lines.Select(l => l.ToString()).ToArray();
+        var lines = manifest.GetText(token)!.Lines.Select(l => l.ToString()).ToArray();
         var paths = new HashSet<string>(lines);
         var options = new CSharpParseOptions(preprocessorSymbols: lines
             .Where(l => l.StartsWith(define, StringComparison.Ordinal)).Select(l => l.Substring(define.Length)));
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var patterns = new List<(InvocationExpressionSyntax Body, SimpleNameSyntax Name)>();
+        var shadowsParam = false;
         foreach (var file in files.Where(f => paths.Contains(f.Path)))
         {
-            var tree = CSharpSyntaxTree.ParseText(file.GetText(ctx.CancellationToken)!, options, file.Path,
-                cancellationToken: ctx.CancellationToken);
-            foreach (var setup in tree.GetRoot(ctx.CancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
-                if (Name(setup) == "Intercept" && Name(Body(setup)) is { } name)
-                    names.Add(name);
+            var tree = CSharpSyntaxTree.ParseText(file.GetText(token)!, options, file.Path, cancellationToken: token);
+            foreach (var item in tree.GetRoot(token).DescendantNodesAndTokens())
+            {
+                if (item.AsNode() is InvocationExpressionSyntax setup && Name(setup) == "Intercept" &&
+                    Body(setup) is { } body && MethodName(body) is { } name)
+                    patterns.Add((body, name));
+
+                // Any other use can declare an alias, type or local that hides MoqStatic's Param.
+                if (!shadowsParam && item.IsKind(SyntaxKind.IdentifierToken) && item.AsToken().ValueText == "Param" &&
+                    item.Parent is not IdentifierNameSyntax { Parent: MemberAccessExpressionSyntax })
+                    shadowsParam = true;
+            }
         }
 
-        if (names.Count == 0) return;
+        return patterns.ToLookup(p => p.Name.Identifier.ValueText,
+            p => new SetupPattern(p.Body, p.Name, !shadowsParam), StringComparer.Ordinal);
+    }
+
+    private static void EmitService(SourceProductionContext ctx, Compilation compilation, IEnumerable<Call> calls)
+    {
         var code = new StringBuilder(Header);
         code.AppendLine($"    public static class {Bridge(compilation.Assembly)}\n    {{");
         var index = 0;
-        foreach (var group in calls.Where(c => names.Contains(c.Method.Name)).GroupBy(c => Signature(c.Method)))
+        foreach (var group in calls.GroupBy(c => Signature(c.Method)))
         {
             var method = group.First().Method;
-            if (!Supported(method)) continue;
             var shape = new Shape(method);
             var id = index++;
             var handled = method.ReturnsVoid ? ".Item1" : " is (true, var result)";
@@ -106,7 +155,7 @@ public sealed class CallGenerator : IIncrementalGenerator
                         }
                 """);
         }
-        ctx.AddSource("MoqStatic.g.cs", code.AppendLine("    }\n}").ToString());
+        if (index > 0) ctx.AddSource("MoqStatic.g.cs", code.AppendLine("    }\n}").ToString());
     }
 
     // Bind the actual overload, receiver, type arguments and optional parameters in the test compilation.
