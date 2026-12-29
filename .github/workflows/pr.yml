@@ -34,5 +34,17 @@ jobs:
         run: dotnet pack MoqStatic.slnx -c Debug --no-build -p:Version="$VERSION"
       - name: Clean the source-based test build
         run: dotnet clean MoqStatic.Tests/MoqStatic.Tests.csproj -c Debug
-      - name: Test the local NuGet package
-        run: dotnet test --project MoqStatic.Tests -c Debug -p:MoqStaticPackageVersion="$VERSION"
+      - name: Test the local NuGet package on a Cyrillic path
+        run: |
+          mkdir 'Тесты пакета'
+          git archive HEAD:MoqStatic.Tests | tar -x -C 'Тесты пакета'
+          dotnet test --project 'Тесты пакета' -c Debug -p:MoqStaticPackageVersion="$VERSION"
+      - name: Verify a second build leaves the manifest and service assemblies untouched
+        run: |
+          manifest='Тесты пакета/obj/Debug/net8.0/MoqStatic.sources'
+          grep -Fxq "$PWD/Тесты пакета/InterceptionTests.cs" "$manifest"
+          outputs=("$manifest" MoqStatic.Sample*/obj/MoqStatic/MoqStatic.Tests/Debug/net8.0/*.dll)
+          before=$(stat -c '%n %y' "${outputs[@]}")
+          dotnet build 'Тесты пакета' --no-restore -c Debug -p:MoqStaticPackageVersion="$VERSION"
+          after=$(stat -c '%n %y' "${outputs[@]}")
+          diff -u <(echo "$before") <(echo "$after")

@@ -37,7 +37,8 @@
             <_MoqStaticSource Include="@(Compile)" Exclude="$(_MoqStaticTools)MoqStatic.Api.cs;$(_MoqStaticTools)MoqStatic.Async.cs;$(IntermediateOutputPath)**/*" />
             <FileWrites Include="@(_MoqStaticManifest)" />
         </ItemGroup>
+        <!-- Use the default BOM-less UTF-8 for both writing and byte comparison in WriteOnlyWhenDifferent. -->
         <WriteLinesToFile File="@(_MoqStaticManifest)" Lines="@(_MoqStaticDefine->'#define %(Identity)');@(_MoqStaticSource->'%(FullPath)')"
-                          Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+                          Overwrite="true" WriteOnlyWhenDifferent="true" />
     </Target>
 </Project>
